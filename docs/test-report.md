@@ -15,7 +15,7 @@ JAVA_HOME=/usr/lib/jvm/java-21-openjdk ANDROID_HOME=/opt/android-sdk \
 
 Debug、测试 APK、R8 优化 unsigned release 全部通过。**JVM 单测 57 项通过、0 失败**（新增 11 项
 自动横线提案测试）。Lint **download flavor 0 error / 23 warning**，release flavor 0 error / 21 warning。
-设备测试 **36 项通过、0 失败**，`download` 与 `bundled` 两个 flavor 分别各跑一遍。
+设备测试 **39 项通过、0 失败**，`download` 与 `bundled` 两个 flavor 分别各跑一遍。
 
 APK `assets/` 只有 OCR 字典；无网页资产；JNI 仅 arm64-v8a、x86_64。Manifest 已确认注册 `SEND`、`SEND_MULTIPLE`、`VIEW` 三类 `image/*` 与 `application/pdf` 过滤器。
 
@@ -98,8 +98,18 @@ v0.5.1 复测（同一模拟器、同一输入）：完整操作中位数 0.231s
 2. R8 混淆 `ai.onnxruntime.**` 后，JNI 按类名查找失败，首次推理直接 `SIGABRT`
    （`JNI DETECTED ERROR: java_class == null`）。已在 `proguard-rules.pro` 保留整个包。
 
-两个问题都已在签名 `bundledRelease` APK 上复现并验证修复：release 包长按「加横线」成功应用自动横线，
-无崩溃、无 `OrtException`。
+两个问题都已在签名 `bundledRelease` APK 上复现并验证修复。最终交付包的端到端实机冒烟：
+
+| 步骤 | 结果 |
+| --- | --- |
+| 分享 `content://` 图片进入编辑器 | 成功，页面进入编辑状态 |
+| 长按「加横线」 | 「自动横线已应用（原 3 条）」，无崩溃、无 `OrtException` |
+| 点「恢复原横线」 | 提示「已恢复自动识别前的横线」，横线回到识别前 |
+| 点「导出」 | 相册新增 4 张 `1_1行1列 … 1_4行1列` PNG |
+| crash 日志（FATAL/SIGABRT/OrtException） | 0 |
+
+同一轮还覆盖了双击删线（650 ms 内两次点按删除该行）、未保存编辑时切换页面、忙碌时排队导入、
+回收最后一页回主界面后继续导入。
 
 ## 新增证据
 
