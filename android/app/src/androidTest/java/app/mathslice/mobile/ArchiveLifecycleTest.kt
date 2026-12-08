@@ -136,7 +136,39 @@ class ArchiveLifecycleTest {
         val again = importAndSelect(uri)
         created += again
         assertEquals("重导入应成功而不是报重复", page.fingerprint, again.fingerprint)
-        assertTrue(again.id != page.id)
+        assertNull("重导入的页面必须是可编辑状态", again.trashedAt)
+    }
+
+    @Test fun archivingEveryPageReturnsHomeAndImportStillWorks() {
+        val first = importAndSelect(publishImage("MathSliceHomeA-${System.nanoTime()}.png"))
+        val second = importAndSelect(publishImage("MathSliceHomeB-${System.nanoTime()}.png"))
+        // Archive every live page this test created: the editor must fall back to the empty state,
+        // and a later import must still work (no stale buffer, no stuck busy flag).
+        listOf(second, first).forEach { page ->
+            compose.runOnIdle { model.select(page.id) }
+            compose.waitUntil(15000) { model.state.value.page?.id == page.id }
+            compose.runOnIdle { model.archive() }
+            compose.waitUntil(20000) { model.state.value.busy == null && openPage(page.id).trashedAt != null }
+        }
+        compose.waitUntil(15000) { model.state.value.active.none { it.id == first.id || it.id == second.id } }
+        val current = model.state.value.page
+        if (current != null) assertNull("主界面不应停留在已回收页面", current.trashedAt)
+        val again = importAndSelect(publishImage("MathSliceHomeC-${System.nanoTime()}.png"))
+        created += again
+        assertNull("重新导入后应能正常编辑", again.trashedAt)
+    }
+
+    @Test fun reimportingATrashedImageRestoresItInPlace() {
+        val uri = publishImage("MathSliceArchiveRestore-${System.nanoTime()}.png")
+        val page = importAndSelect(uri)
+        compose.runOnIdle { model.archive() }
+        compose.waitUntil(20000) { model.state.value.busy == null && openPage(page.id).trashedAt != null }
+        // Importing the same bytes again while it sits in the trash must bring it back, not fail.
+        // The page id is reused, so wait for the trashed flag to clear instead of a new row.
+        compose.runOnIdle { model.import(listOf(uri)) }
+        compose.waitUntil(60000) { model.state.value.busy == null && openPage(page.id).trashedAt == null }
+        assertEquals("同图重导入应恢复原页面", page.id, model.state.value.page?.id)
+        assertNull("恢复后不应仍在回收站", openPage(page.id).trashedAt)
     }
 
     @Test fun archiveFailureDoesNotLeaveBusyOrCrash() {

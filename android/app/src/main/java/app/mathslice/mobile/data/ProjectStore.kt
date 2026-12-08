@@ -195,9 +195,23 @@ class ProjectStore(
             }
             require(total > 0) { "图片为空" }
             val fingerprint = digest.digest().toHex()
-            mutex.withLock {
-                val duplicate = loadLocked().pages.firstOrNull { it.fingerprint == fingerprint }
-                require(duplicate == null) { if (duplicate?.trashedAt != null) "图片已在回收站，请恢复" else "图片已在队列中" }
+            // Re-importing an image that only lives in the trash is a "restore", not an error: the
+            // user expects the picture back, not a message about a recycle bin they cannot see here.
+            val restored = mutex.withLock {
+                val existing = loadLocked().pages.firstOrNull { it.fingerprint == fingerprint }
+                if (existing != null && existing.trashedAt != null) {
+                    val live = existing.copy(trashedAt = null, sourceUri = sourceUri ?: existing.sourceUri, mediaUri = mediaUri ?: existing.mediaUri)
+                    val snapshot = loadLocked()
+                    commit(snapshot.copy(pages = snapshot.pages.map { if (it.id == live.id) live else it }, selectedId = live.id))
+                    live
+                } else {
+                    require(existing == null) { "图片已在队列中" }
+                    null
+                }
+            }
+            if (restored != null) {
+                created.forEach { it.delete() }
+                return@withContext restored
             }
             var width = 0
             var height = 0
@@ -228,9 +242,7 @@ class ProjectStore(
                 }
                 mutex.withLock {
                     val snapshot = loadLocked()
-                    require(snapshot.pages.none { it.fingerprint == fingerprint }) {
-                        if (snapshot.pages.any { it.fingerprint == fingerprint && it.trashedAt != null }) "图片已在回收站，请恢复" else "图片已在队列中"
-                    }
+                    require(snapshot.pages.none { it.fingerprint == fingerprint }) { "图片已在队列中" }
                     Geometry.validate(page)
                     commit(snapshot.copy(pages = snapshot.pages + page, selectedId = page.id))
                 }

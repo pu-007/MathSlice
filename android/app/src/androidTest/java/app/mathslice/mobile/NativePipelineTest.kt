@@ -75,8 +75,14 @@ class NativePipelineTest {
         store.save(changed)
         val reopened = ProjectStore(context, root)
         assertEquals(listOf(changed), reopened.load().pages)
-        try { reopened.importStream(ByteArrayInputStream(data), "different-name.png"); fail("duplicate imported") } catch (_: IllegalArgumentException) { }
+        // A duplicate that only exists in the trash is restored in place instead of failing: the
+        // user asked for the picture back, not for a recycle-bin error on the import screen.
+        val restored = reopened.importStream(ByteArrayInputStream(data), "different-name.png")
+        assertEquals(changed.id, restored.id)
+        assertNull(restored.trashedAt)
         assertEquals(1, reopened.load().pages.size)
+        // Duplicates of an active page are still rejected.
+        try { reopened.importStream(ByteArrayInputStream(data), "duplicate.png"); fail("duplicate imported") } catch (_: IllegalArgumentException) { }
         reopened.save(changed.copy(trashedAt = null, revision = 3))
         assertEquals(edit, ProjectStore(context, root).load().pages.single().edit)
         try { reopened.remove(changed); fail("active page deleted") } catch (_: IllegalArgumentException) { }
