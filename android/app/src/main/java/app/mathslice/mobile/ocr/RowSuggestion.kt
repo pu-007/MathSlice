@@ -1,5 +1,6 @@
 package app.mathslice.mobile.ocr
 
+import app.mathslice.mobile.core.anchor.AnchorBand
 import app.mathslice.mobile.core.anchor.AnchorPlanner
 import app.mathslice.mobile.core.anchor.DetectionGeometry
 import app.mathslice.mobile.core.anchor.LineCandidate
@@ -25,8 +26,17 @@ data class RowSuggestion(
     /** 0..1; low values mean the result is only a rough starting point. */
     val confidence: Float = 0f,
     val blockCount: Int = 0,
+    /** Detected text-line boxes (page-normalized); cuts must never fall inside one. */
+    val lineBoxes: List<Bounds> = emptyList(),
     val note: String? = null
 )
+
+private fun detectedLines(boxes: List<Bounds>, crop: Bounds): List<Bounds> {
+    val inside = boxes.map { it.intersect(crop) }.filter { it.valid() && it.height > .001f }
+    return DetectionGeometry.groupLines(inside)
+        .map { group -> AnchorBand.union(group) }
+        .sortedBy { it.top }
+}
 
 object SuggestionBuilder {
     fun build(
@@ -63,6 +73,7 @@ object SuggestionBuilder {
             questions = proposal.questions,
             confidence = proposal.confidence,
             blockCount = proposal.blockCount,
+            lineBoxes = detectedLines(boxes, crop),
             note = proposal.note ?: plan.notes
         )
     }
