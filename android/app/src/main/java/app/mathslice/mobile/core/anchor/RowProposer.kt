@@ -3,7 +3,6 @@ package app.mathslice.mobile.core.anchor
 import app.mathslice.mobile.core.model.Bounds
 import kotlin.math.abs
 import kotlin.math.max
-import kotlin.math.min
 
 /** One accepted cut plus the evidence that produced it. */
 private data class ScoredCut(val position: Float, val score: Float)
@@ -76,8 +75,10 @@ object RowProposer {
         // Cuts that a block boundary would produce, so anchors can be matched by position.
         val boundaryCuts = lines.drop(1).map { it.top - SNAP_PAD }
         val grouping = bestGrouping(lines.size, gaps, lines.map { it.height }, boundaryCuts, anchorCuts)
+        // Snug against the next block's top edge: the whitespace stays with the previous question
+        // ("留出思考的空白") and the cut visibly sits on the text-box border.
         val blockCuts = grouping.ranges.dropLast(1).map { it.last }.map { index ->
-            cutAbove(lines[index + 1], gaps[index])
+            lines[index + 1].top - SNAP_PAD
         }
 
         // Two or more ordered numbers are reliable enough to lead the result.
@@ -179,8 +180,6 @@ object RowProposer {
         }
         return best ?: Grouping(listOf(0 until lineCount), 0f, 0f, 0f)
     }
-
-    private fun cutAbove(next: Bounds, gap: Float): Float = next.top - min(max(gap, 0f) * .2f, SNAP_PAD * 2f)
 
     /**
      * Moves cuts that landed inside text to just above that line, clips them to the crop and drops
