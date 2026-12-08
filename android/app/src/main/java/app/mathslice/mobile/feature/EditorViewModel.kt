@@ -60,7 +60,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         val state = mutable.value
         if (state.busy != null || state.dirty || state.snapshot.selectedId == id) return
         actions.cancelDetection()
-        mutable.update { it.copy(snapshot = it.snapshot.copy(selectedId = id), suggestion = null) }
+        mutable.update { it.copy(snapshot = it.snapshot.copy(selectedId = id)) }
         syncHistory()
         showPreview(id)
         viewModelScope.launch { runCatching { actions.select(id) }.onFailure { fail("当前位置保存失败：${it.message}") } }
@@ -93,7 +93,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         }
         if (remember) history.of(page.id).push(page.edit, edit)
         replace(changed)
-        mutable.update { it.copy(dirty = true, suggestion = null) }
+        mutable.update { it.copy(dirty = true) }
         syncHistory()
         persist(changed)
     }
@@ -159,7 +159,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         val rotated = RotationMath.page(page, turn).copy(revision = page.revision + 1)
         history.of(page.id).push(page.edit, rotated.edit)
         replace(rotated)
-        mutable.update { it.copy(dirty = true, suggestion = null, preview = null) }
+        mutable.update { it.copy(dirty = true, preview = null) }
         syncHistory()
         persist(rotated)
         showPreview(rotated.id)
@@ -350,37 +350,61 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    /**
+     * Automatic row detection: replaces the page's rows in one step and remembers the previous
+     * rows so a single tap can restore them. Detection is a starting point for manual tuning, not
+     * a final answer, so it must never require a confirmation dialog to undo.
+     */
     fun detectRows() {
         val page = mutable.value.page ?: return
         val bitmap = mutable.value.preview ?: return
+        // Automatic rows must never block the editor behind a model download: tell the user what is
+        // missing and let them fetch it from the models sheet when they want it.
+        val detectorReady = mutable.value.models.any { it.spec.key == mutable.value.selectedModel.detectorKey && it.available }
+        if (!detectorReady) {
+            fail("自动横线需要先下载检测模型：打开「模型」下载后可离线使用")
+            return
+        }
         task("准备检测模型…") {
             val result = actions.ocr.analyze(bitmap, page.edit.crop) { text -> mutable.update { it.copy(busy = text) } }
             val current = mutable.value.page
-            if (current?.id == page.id && current.revision == page.revision) {
-                if (result.rows.isEmpty()) tell(emptyMessage(result)) else mutable.update { it.copy(suggestion = PendingSuggestion(page.id, page.revision, result)) }
+            if (current?.id != page.id || current.revision != page.revision) return@task
+            if (result.rows.isEmpty()) {
+                tell(result.note ?: "检测到 ${result.detectedBoxes} 个内容框，未找到可靠切分点，保留当前切线")
+                return@task
             }
+            applyAutoRows(page, result)
         }
     }
 
-    private fun emptyMessage(result: RowSuggestion): String {
-        val detected = "检测到 ${result.detectedBoxes} 个内容框"
-        val numbers = if (result.recognised) "，识别到 ${result.anchorCount} 个序号" else "，未识别到序号"
-        return "$detected$numbers，未找到可靠切分点，保留当前切线"
+    private fun applyAutoRows(page: Page, result: RowSuggestion) {
+        val rows = Geometry.withSuggestedRows(page.edit, result.rows, merge = false, page.width, page.height).rows
+        if (rows.isEmpty()) { tell("未找到可靠的切分点，保留当前切线"); return }
+        mutable.update { it.copy(autoRows = AutoRowsUndo(page.id, page.edit)) }
+        edit(page.edit.copy(rows = rows))
+        val confidence = when {
+            result.confidence >= .65f -> "位置基本可信"
+            result.confidence >= .35f -> "位置大致可用，请核对"
+            else -> "仅供参考，请手动调整"
+        }
+        tell("自动 ${rows.size} 条横线（约 ${rows.size + 1} 题）· $confidence · 可一键恢复")
     }
 
-    fun applySuggestion(merge: Boolean, useAnchorsOnly: Boolean = false) {
-        val suggestion = mutable.value.suggestion ?: return
+    /** Test seam: applies a known proposal through the production detection path. */
+    internal fun applyAutoRowsForTest(page: Page, rows: List<Float>) {
+        val result = RowSuggestion(rows = rows, questions = rows.size + 1, confidence = .7f, detectedBoxes = rows.size + 1)
+        applyAutoRows(page, result)
+    }
+
+    /** Restores the exact rows that were in place before the last automatic detection. */
+    fun undoAutoRows() {
         val page = mutable.value.page ?: return
-        if (suggestion.pageId != page.id || suggestion.revision != page.revision) { dismissSuggestion(); return }
-        val source = if (useAnchorsOnly) suggestion.result.rows.filter { row ->
-            suggestion.result.whitespaceRows.none { kotlin.math.abs(it - row) < .001f }
-        } else suggestion.result.rows
-        if (source.isEmpty()) { tell("序号锚点没有独立切分点"); return }
-        edit(Geometry.withSuggestedRows(page.edit, source, merge, page.width, page.height))
-        dismissSuggestion()
+        val saved = mutable.value.autoRows ?: return
+        if (saved.pageId != page.id) return
+        mutable.update { it.copy(autoRows = null) }
+        edit(saved.edit)
+        tell("已恢复自动识别前的横线")
     }
-
-    fun dismissSuggestion() { mutable.update { it.copy(suggestion = null) } }
 
     fun downloadModel(spec: ModelSpec) = task("下载 ${spec.displayName}…") {
         actions.download(spec) { bytes, total -> mutable.update { it.copy(busy = "下载 ${spec.displayName} ${bytes * 100 / total.coerceAtLeast(1)}%") } }

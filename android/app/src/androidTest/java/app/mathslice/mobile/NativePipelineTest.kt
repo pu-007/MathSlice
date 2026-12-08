@@ -129,10 +129,13 @@ class NativePipelineTest {
     @Test fun failedAtomicEditAndCorruptManifestPreserveOriginalData() = runBlocking {
         val page = store.importStream(ByteArrayInputStream(fixture()), "MathSliceTest-atomic.png", 3)
         val original = File(root, "projects.json").readBytes()
+        // AtomicFile deletes an empty ".new" entry before writing, so the blocker must be
+        // non-empty for the write to actually fail.
         val blocking = File(root, "projects.json.new").apply { check(mkdirs()) }
+        check(File(blocking, "hold").run { writeText("x"); isFile })
         try { store.save(page.copy(revision = 1, edit = Edit())); fail("save unexpectedly succeeded") } catch (_: java.io.IOException) { }
         assertArrayEquals(original, File(root, "projects.json").readBytes())
-        blocking.delete()
+        blocking.deleteRecursively()
         assertEquals(listOf(page), ProjectStore(context, root).load().pages)
         File(root, "projects.json").writeText("{broken")
         try { ProjectStore(context, root).load(); fail("corrupt manifest silently rebuilt") } catch (_: org.json.JSONException) { }

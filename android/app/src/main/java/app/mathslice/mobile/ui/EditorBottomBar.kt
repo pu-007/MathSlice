@@ -30,8 +30,9 @@ import app.mathslice.mobile.feature.EditorViewModel
  * row 2 – add row / draw box, add column, copy previous, export
  * row 3 – undo, redo, previous, page x/y, next, regions, import
  *
- * "加横线" keeps its long-press shortcut: tap adds one manual line, long-press runs the automatic
- * suggestion (blank-line + question-number anchors).
+ * "加横线" keeps its long-press shortcut: tap adds one manual line, long-press runs automatic
+ * detection (content blocks + question numbers). Detection replaces the rows directly and shows a
+ * one-tap "恢复原横线" bar; double-tapping a row on the canvas deletes it.
  */
 @Composable
 fun EditorBottomBar(
@@ -65,9 +66,33 @@ fun EditorBottomBar(
             EditRow(model, state, page, session)
             Spacer(Modifier.height(4.dp))
             ActionRow(model, state, page, session)
+            state.autoRows?.takeIf { it.pageId == page.id }?.let { saved ->
+                Spacer(Modifier.height(2.dp))
+                AutoRowsBar(model, saved.edit.rows.size, state.enabled)
+            }
             Spacer(Modifier.height(2.dp))
             NavigationRow(model, state, host, openSheet)
         }
+    }
+}
+
+/**
+ * Shown right after automatic detection. Restoring is a single tap and stays available while the
+ * page is open, so manual tweaks never force the user back through the undo stack.
+ */
+@Composable
+private fun AutoRowsBar(model: EditorViewModel, previousCount: Int, enabled: Boolean) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            "自动横线已应用（原 $previousCount 条）",
+            style = MaterialTheme.typography.labelMedium,
+            modifier = Modifier.weight(1f)
+        )
+        TextButton(
+            onClick = model::undoAutoRows,
+            enabled = enabled,
+            modifier = Modifier.heightIn(min = 44.dp).testTag("undoAutoRows")
+        ) { Text("恢复原横线") }
     }
 }
 

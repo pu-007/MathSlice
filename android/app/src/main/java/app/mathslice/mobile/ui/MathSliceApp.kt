@@ -10,7 +10,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.mathslice.mobile.feature.EditorViewModel
-import app.mathslice.mobile.feature.PendingSuggestion
 import kotlinx.coroutines.launch
 
 private val LightColors = lightColorScheme(
@@ -57,7 +56,6 @@ fun MathSliceApp(model: EditorViewModel, host: EditorHost) {
         ) { padding ->
             EditorContent(model, state, host, session, openSheet = { sheet = it }, modifier = Modifier.fillMaxSize().padding(padding))
         }
-        state.suggestion?.let { SuggestionDialog(model, it) }
         state.intake.prompt?.let { DeleteSourceDialog(model, it) }
         state.intake.deleteError?.let { SourceDeleteErrorDialog(model, it) }
         state.error?.let { error ->
@@ -103,36 +101,6 @@ private fun IntroDialog(model: EditorViewModel, host: EditorHost) {
         },
         dismissButton = {
             TextButton(onClick = { model.savePreferences(model.state.value.preferences.copy(introduced = true)) }) { Text("先选图片使用") }
-        }
-    )
-}
-
-@Composable
-private fun SuggestionDialog(model: EditorViewModel, suggestion: PendingSuggestion) {
-    val result = suggestion.result
-    val extraAnchorRows = result.usedAnchors && result.rows.size > result.whitespaceRows.size
-    AlertDialog(
-        onDismissRequest = model::dismissSuggestion,
-        title = { Text("建议 ${result.rows.size} 条横线") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("检测到 ${result.detectedBoxes} 个内容框，用时 ${result.elapsedMs} ms。")
-                if (result.recognised) {
-                    Text("识别到 ${result.anchorCount} 个题号：${result.anchorSamples.joinToString(" ")}")
-                } else {
-                    Text("未识别题号，仅按题间空白建议。下载序号识别模型可提高多段题准确度。")
-                }
-                result.note?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                Text("应用后可撤销，竖线与框选保留。", style = MaterialTheme.typography.bodySmall)
-            }
-        },
-        confirmButton = { TextButton(onClick = { model.applySuggestion(merge = false) }) { Text("替换横线") } },
-        dismissButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(onClick = model::dismissSuggestion) { Text("取消") }
-                TextButton(onClick = { model.applySuggestion(merge = true) }) { Text("合并") }
-                if (extraAnchorRows) TextButton(onClick = { model.applySuggestion(merge = false, useAnchorsOnly = true) }) { Text("仅序号") }
-            }
         }
     )
 }

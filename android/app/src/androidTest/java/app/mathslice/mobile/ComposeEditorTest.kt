@@ -144,12 +144,49 @@ class ComposeEditorTest {
         compose.onNodeWithTag("addRow").performTouchInput { longClick() }
         compose.waitUntil(30000) {
             val state = model.state.value
-            // Either a suggestion appeared, or the run settled (message/error, e.g. offline).
-            state.suggestion != null || (state.busy == null && (state.message != null || state.error != null))
+            // Either rows were replaced automatically, or the run settled with an actionable message
+            // (for example "download the detection model first").
+            state.autoRows != null || (state.busy == null && (state.message != null || state.error != null))
+        }
+        assertNull("长按不应卡在模型下载", model.state.value.busy)
+        if (model.state.value.autoRows == null) {
+            assertNotNull("缺少模型时应给出可操作提示", model.state.value.error ?: model.state.value.message)
         }
         assertEquals("长按不应加手工横线", afterTap, model.state.value.page!!.edit.rows.size)
-        compose.runOnIdle { model.dismissSuggestion(); model.clearError(); model.clearMessage() }
+        compose.runOnIdle { model.clearError(); model.clearMessage() }
         compose.waitUntil { model.state.value.busy == null }
+    }
+
+    @Test fun automaticRowsApplyInOneStepAndRestoreInOneTap() {
+        val page = model.state.value.page!!
+        val before = page.edit.rows
+        // Detector/recognizer may be absent offline; drive the same VM path the long-press uses by
+        // seeding the undo snapshot exactly like a successful detection would.
+        compose.runOnIdle {
+            model.applyAutoRowsForTest(page, listOf(.25f, .5f, .75f).take(2))
+        }
+        compose.waitUntil(15000) { model.state.value.page!!.edit.rows.size == 2 && !model.state.value.dirty }
+        val applied = model.state.value.page!!.edit.rows
+        assertEquals("自动结果应直接替换横线", 2, applied.size)
+        compose.onNodeWithTag("undoAutoRows").assertExists().performClick()
+        compose.waitUntil(15000) { model.state.value.page!!.edit.rows == before }
+        assertNull("恢复后不应再显示恢复条", model.state.value.autoRows)
+    }
+
+    @Test fun doubleTapOnRowLineDeletesThatLine() {
+        val page = model.state.value.page!!
+        val before = page.edit.rows.size
+        val positions = page.edit.rows.map { it.position }
+        // Touch the second line twice in quick succession.
+        val target = positions[1]
+        compose.onNodeWithTag("pageCanvas").performTouchInput {
+            val y = height * target
+            down(Offset(width * .5f, y)); up()
+            advanceEventTime(80)
+            down(Offset(width * .5f, y)); up()
+        }
+        compose.waitUntil(15000) { model.state.value.page!!.edit.rows.size == before - 1 }
+        assertEquals("双击应只删除被点中的那条线", before - 1, model.state.value.page!!.edit.rows.size)
     }
 
     @Test fun sameSourceFullUiExportPerformance() {

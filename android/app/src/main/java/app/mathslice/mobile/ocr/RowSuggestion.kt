@@ -1,9 +1,9 @@
 package app.mathslice.mobile.ocr
 
 import app.mathslice.mobile.core.anchor.AnchorPlanner
-import app.mathslice.mobile.core.anchor.AnchorStrength
 import app.mathslice.mobile.core.anchor.DetectionGeometry
 import app.mathslice.mobile.core.anchor.LineCandidate
+import app.mathslice.mobile.core.anchor.RowProposer
 import app.mathslice.mobile.core.model.Bounds
 
 /** Reviewable row suggestion produced by [OcrEngine.analyze]. */
@@ -20,6 +20,11 @@ data class RowSuggestion(
     val detectorTier: String? = null,
     val recognizerTier: String? = null,
     val elapsedMs: Long = 0,
+    /** Expected question count for this page (rows + 1). */
+    val questions: Int = 0,
+    /** 0..1; low values mean the result is only a rough starting point. */
+    val confidence: Float = 0f,
+    val blockCount: Int = 0,
     val note: String? = null
 )
 
@@ -35,20 +40,30 @@ object SuggestionBuilder {
         recognisedSamples: List<String> = emptyList()
     ): RowSuggestion {
         val whitespace = DetectionGeometry.suggestRows(boxes, crop)
+        val classified = AnchorPlanner.classify(anchors)
+        // Raw anchor cuts: positions only, one per recognized number.
+        val anchorCuts = classified
+            .sortedBy { it.bounds.top }
+            .map { it.bounds.top - .002f }
+            .filter { it > crop.top && it < crop.bottom }
         val plan = AnchorPlanner.plan(anchors, whitespace, crop)
+        val proposal = RowProposer.propose(boxes, anchorCuts, crop)
         return RowSuggestion(
-            rows = plan.rows,
+            rows = proposal.rows,
             whitespaceRows = whitespace,
             detectedBoxes = boxes.size,
             anchorCount = AnchorPlanner.cutAnchors(plan.anchors).size,
             anchorSamples = AnchorPlanner.samples(plan.anchors),
             recognisedSamples = recognisedSamples,
-            usedAnchors = plan.usedAnchors,
+            usedAnchors = proposal.anchorCuts.isNotEmpty(),
             recognised = recognised,
             detectorTier = detectorTier,
             recognizerTier = recognizerTier,
             elapsedMs = elapsedMs,
-            note = plan.notes
+            questions = proposal.questions,
+            confidence = proposal.confidence,
+            blockCount = proposal.blockCount,
+            note = proposal.note ?: plan.notes
         )
     }
 }

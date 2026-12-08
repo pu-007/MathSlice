@@ -1,12 +1,20 @@
 package app.mathslice.mobile.feature
 
 import android.graphics.Bitmap
+import app.mathslice.mobile.core.model.Edit
 import app.mathslice.mobile.core.model.EditHistory
 import app.mathslice.mobile.core.model.Page
 import app.mathslice.mobile.core.model.Preferences
 import app.mathslice.mobile.core.model.ProjectSnapshot
 import app.mathslice.mobile.data.model.ModelState
 import app.mathslice.mobile.ocr.RowSuggestion
+
+/**
+ * Snapshot of a page's rows from just before an automatic detection, keyed by page id. Keeping the
+ * rows themselves (instead of relying on the undo stack) means later manual tweaks never turn the
+ * "restore" button into an unrelated undo.
+ */
+data class AutoRowsUndo(val pageId: String, val edit: Edit)
 
 /** A suggestion is bound to one page revision; a stale one must never modify the edit. */
 data class PendingSuggestion(val pageId: String, val revision: Long, val result: RowSuggestion)
@@ -23,6 +31,8 @@ data class EditorUiState(
     val canUndo: Boolean = false,
     val canRedo: Boolean = false,
     val suggestion: PendingSuggestion? = null,
+    /** Rows replaced by the last automatic detection, kept so one tap can restore them. */
+    val autoRows: AutoRowsUndo? = null,
     val intake: IntakeUiState = IntakeUiState(),
     val models: List<ModelState> = emptyList(),
     val selectedModel: app.mathslice.mobile.data.model.ModelSelection = app.mathslice.mobile.data.model.ModelSelection()

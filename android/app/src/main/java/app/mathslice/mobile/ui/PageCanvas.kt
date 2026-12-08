@@ -35,6 +35,8 @@ import kotlin.math.roundToInt
 private const val ACCENT = 0xFFDA6A38
 private const val LINE = 0xFF087F72
 private const val LONG_PRESS_MS = 550L
+/** Two taps on the same row within this window delete it. */
+private const val DOUBLE_TAP_MS = 380L
 
 private sealed interface Hit {
     data class Row(val id: String) : Hit
@@ -62,6 +64,7 @@ fun PageCanvas(
     onSelect: (String?) -> Unit,
     onToggle: (String) -> Unit,
     onExport: (String) -> Unit,
+    onDeleteRow: (String) -> Unit,
     onDrawn: () -> Unit,
     onCropped: () -> Unit,
     modifier: Modifier = Modifier
@@ -74,9 +77,12 @@ fun PageCanvas(
     var pan by remember(page.id) { mutableStateOf(Offset.Zero) }
     var draft by remember(page.id, page.revision, tool) { mutableStateOf(page.edit) }
     var drawing by remember(page.id, tool) { mutableStateOf<Bounds?>(null) }
+    // Double-tapping a row line removes it: the fastest way to fix an over-eager automatic cut.
+    var lastRowTap by remember(page.id) { mutableStateOf<Pair<String, Long>?>(null) }
 
     val latestEdit by rememberUpdatedState(onEdit)
     val latestToggle by rememberUpdatedState(onToggle)
+    val latestDeleteRow by rememberUpdatedState(onDeleteRow)
     val latestExport by rememberUpdatedState(onExport)
     val latestCrop by rememberUpdatedState(onCropDraft)
     val currentCrop by rememberUpdatedState(cropDraft)
@@ -228,7 +234,18 @@ fun PageCanvas(
                         } else if (tool == CanvasTool.CROP) {
                             onCropped()
                         }
-                    } else if (tool == CanvasTool.EDIT && hit !is Hit.Row && hit !is Hit.Col) {
+                    } else if (tool == CanvasTool.EDIT && hit is Hit.Row) {
+                        val previous = lastRowTap
+                        val now = down.uptimeMillis
+                        if (previous?.first == hit.id && now - previous.second <= DOUBLE_TAP_MS) {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            lastRowTap = null
+                            latestDeleteRow(hit.id)
+                        } else {
+                            lastRowTap = hit.id to now
+                            onSelect(hit.id)
+                        }
+                    } else if (tool == CanvasTool.EDIT && hit !is Hit.Col) {
                         val region = Geometry.regions(before).asReversed().firstOrNull { it.bounds.contains(start.x, start.y) }
                         if (region != null) {
                             if (lastDownTime - down.uptimeMillis >= LONG_PRESS_MS) {

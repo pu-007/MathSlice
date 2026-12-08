@@ -104,7 +104,9 @@ private fun PageEditor(model: EditorViewModel, state: EditorUiState, session: Ed
                     page = page, bitmap = bitmap, tool = session.tool, selected = session.selected, enabled = state.enabled,
                     cropDraft = session.cropDraft, onCropDraft = { session.cropDraft = it }, onEdit = model::edit,
                     onSelect = { session.selected = it },
-                    onToggle = model::toggle, onExport = { model.export(it) }, onDrawn = { session.tool = CanvasTool.EDIT },
+                    onToggle = model::toggle, onExport = { model.export(it) },
+                    onDeleteRow = { id -> model.deleteCut(id); session.selected = null },
+                    onDrawn = { session.tool = CanvasTool.EDIT },
                     onCropped = {}, modifier = Modifier.fillMaxSize().testTag("pageCanvas")
                 )
             } ?: CircularProgressIndicator()
