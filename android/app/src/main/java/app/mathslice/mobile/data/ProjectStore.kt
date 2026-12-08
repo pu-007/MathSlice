@@ -3,6 +3,7 @@ package app.mathslice.mobile.data
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
+import android.graphics.Matrix
 import android.net.Uri
 import android.provider.MediaStore
 import android.provider.OpenableColumns
@@ -44,6 +45,9 @@ class ProjectStore(
     private val mutex = Mutex()
     private var cached: ProjectSnapshot? = null
 
+    /** Exposed for collaborators that need the same app context (intake inspector). */
+    fun appContext(): Context = context
+
     fun original(page: Page) = File(directory, "${page.id}.source")
     fun previewFile(page: Page) = File(directory, "${page.id}.preview")
     fun thumbnailFile(page: Page) = File(directory, "${page.id}.thumb")
@@ -51,11 +55,21 @@ class ProjectStore(
     fun preferences() = Preferences(
         defaultRows = preferencesFile.getInt("rows", 3).coerceIn(0, 16),
         autoTrash = preferencesFile.getBoolean("autoTrash", false),
-        introduced = preferencesFile.getBoolean("introduced", false)
+        introduced = preferencesFile.getBoolean("introduced", false),
+        askDeleteSource = preferencesFile.getBoolean("askDeleteSource", true),
+        deleteSource = preferencesFile.getBoolean("deleteSource", false)
     )
 
     fun savePreferences(value: Preferences) {
-        check(preferencesFile.edit().putInt("rows", value.defaultRows).putBoolean("autoTrash", value.autoTrash).putBoolean("introduced", value.introduced).commit()) { "设置保存失败" }
+        check(
+            preferencesFile.edit()
+                .putInt("rows", value.defaultRows)
+                .putBoolean("autoTrash", value.autoTrash)
+                .putBoolean("introduced", value.introduced)
+                .putBoolean("askDeleteSource", value.askDeleteSource)
+                .putBoolean("deleteSource", value.deleteSource)
+                .commit()
+        ) { "设置保存失败" }
     }
 
     suspend fun load(): ProjectSnapshot = withContext(Dispatchers.IO) { mutex.withLock { loadLocked() } }
@@ -195,10 +209,16 @@ class ProjectStore(
         }
     }
 
+    /** Decodes the bounded preview and applies the page's stored quarter turn. */
     suspend fun preview(page: Page): Bitmap = withContext(Dispatchers.IO) {
-        ImageDecoder.decodeBitmap(ImageDecoder.createSource(previewFile(page))) { decoder, _, _ ->
+        val decoded = ImageDecoder.decodeBitmap(ImageDecoder.createSource(previewFile(page))) { decoder, _, _ ->
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
         }
+        if (page.edit.rotation == Rotation.NONE) return@withContext decoded
+        val turns = page.edit.rotation.quarterTurns * 90f
+        val rotated = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, Matrix().apply { postRotate(turns) }, true)
+        if (rotated !== decoded) decoded.recycle()
+        rotated
     }
 
     suspend fun backup(output: OutputStream) = withContext(Dispatchers.IO) { mutex.withLock {

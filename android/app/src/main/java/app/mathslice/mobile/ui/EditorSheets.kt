@@ -8,6 +8,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -57,6 +58,24 @@ private fun ToolsSheet(model: EditorViewModel, state: EditorUiState, session: Ed
         FilterChip(selected = page.edit.mode == EditMode.GRID, onClick = { session.tool = CanvasTool.EDIT; model.setMode(EditMode.GRID) }, enabled = state.enabled, label = { Text("切线模式") })
         FilterChip(selected = page.edit.mode == EditMode.BOXES, onClick = { session.tool = CanvasTool.EDIT; model.setMode(EditMode.BOXES) }, enabled = state.enabled, label = { Text("框选模式") })
     }
+    Text("旋转整页", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(
+            onClick = { model.rotate(clockwise = false) },
+            enabled = state.enabled,
+            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("rotateLeft")
+        ) { Text("左转 90°") }
+        OutlinedButton(
+            onClick = { model.rotate(clockwise = true) },
+            enabled = state.enabled,
+            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("rotateRight")
+        ) { Text("右转 90°") }
+    }
+    Text(
+        "旋转可撤销，导出时按旋转后的方向裁切；原图文件不变。",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
     if (page.edit.mode == EditMode.GRID) {
         Action("手动加列", state.enabled) { model.addCut(false) }
         Action("自动横线建议", state.enabled) { close(); model.detectRows() }
@@ -193,6 +212,13 @@ private fun SettingsSheet(model: EditorViewModel, state: EditorUiState, host: Ed
             Text("本页所有保留区域成功才触发", style = MaterialTheme.typography.bodySmall)
         }
         Switch(checked = state.preferences.autoTrash, onCheckedChange = { model.savePreferences(state.preferences.copy(autoTrash = it)) })
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("导入后询问删除源文件")
+            Text("分享或 PDF 导入完成后单独确认；默认关闭", style = MaterialTheme.typography.bodySmall)
+        }
+        Switch(checked = state.preferences.askDeleteSource, onCheckedChange = { model.savePreferences(state.preferences.copy(askDeleteSource = it)) })
     }
     Action("照片与媒体管理授权", state.enabled) { host.manageMedia() }
     HorizontalDivider(Modifier.padding(vertical = 12.dp))

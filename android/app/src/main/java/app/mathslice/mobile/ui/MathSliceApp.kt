@@ -58,6 +58,8 @@ fun MathSliceApp(model: EditorViewModel, host: EditorHost) {
             EditorContent(model, state, host, session, openSheet = { sheet = it }, modifier = Modifier.fillMaxSize().padding(padding))
         }
         state.suggestion?.let { SuggestionDialog(model, it) }
+        state.intake.prompt?.let { DeleteSourceDialog(model, it) }
+        state.intake.deleteError?.let { SourceDeleteErrorDialog(model, it) }
         state.error?.let { error ->
             AlertDialog(
                 onDismissRequest = model::clearError,

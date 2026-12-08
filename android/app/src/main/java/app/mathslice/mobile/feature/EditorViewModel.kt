@@ -7,6 +7,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.mathslice.mobile.core.model.*
 import app.mathslice.mobile.data.ProjectStore
+import app.mathslice.mobile.data.intake.SourceInfo
 import app.mathslice.mobile.data.model.ModelRepository
 import app.mathslice.mobile.data.model.ModelSelection
 import app.mathslice.mobile.data.model.ModelSpec
@@ -32,6 +33,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     private val store = ProjectStore(application)
     private val models = ModelRepository(application)
     private val actions = EditorActions(store, models, NativeExporter(application), OcrEngine(application, models))
+    private val intake = IntakeActions.create(store)
     private val mutable = MutableStateFlow(EditorUiState(selectedModel = models.selection()))
     val state = mutable.asStateFlow()
     private val history = EditorHistory()
@@ -145,6 +147,24 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setMode(mode: EditMode) { mutable.value.page?.let { edit(it.edit.copy(mode = mode)) } }
 
+    /**
+     * Rotates the current page by one quarter turn. The stored original is untouched: the turn is
+     * saved in the edit, cuts and boxes are remapped onto the new axis, and export applies it.
+     */
+    fun rotate(clockwise: Boolean) {
+        val state = mutable.value
+        val page = state.page ?: return
+        if (state.busy != null) return
+        val turn = if (clockwise) Rotation.CLOCKWISE else Rotation.COUNTER_CLOCKWISE
+        val rotated = RotationMath.page(page, turn).copy(revision = page.revision + 1)
+        history.of(page.id).push(page.edit, rotated.edit)
+        replace(rotated)
+        mutable.update { it.copy(dirty = true, suggestion = null, preview = null) }
+        syncHistory()
+        persist(rotated)
+        showPreview(rotated.id)
+    }
+
     fun copyPrevious() {
         val state = mutable.value
         val current = state.page ?: return
@@ -157,17 +177,71 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         edit(Geometry.crop(page.edit, crop, page.width, page.height))
     }
 
-    fun import(uris: List<Uri>) = task("导入图片…") {
-        val result = actions.import(uris, mutable.value.preferences.defaultRows) { index, total ->
-            mutable.update { it.copy(busy = "导入 $index/$total…") }
+    /**
+     * Imports images and PDFs from any entry point. PDFs are rasterized page by page and then take
+     * the same path as images, so one import can produce a mixed multi-page queue.
+     */
+    fun import(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        val state = mutable.value
+        if (state.busy != null || state.loading) return
+        if (state.dirty) { fail("编辑尚未保存，请先重试保存"); return }
+        mutable.update { it.copy(busy = "准备导入…") }
+        taskJob = viewModelScope.launch {
+            try {
+                val result = intake.import(uris, mutable.value.preferences.defaultRows) { done, total ->
+                    mutable.update { it.copy(busy = "导入 $done/$total…") }
+                }
+                if (result.pages.isNotEmpty()) {
+                    mutable.update { it.copy(snapshot = it.snapshot.copy(pages = it.snapshot.pages + result.pages, selectedId = result.pages.last().id)) }
+                    showPreview(result.pages.last().id)
+                    syncHistory()
+                }
+                summariseImport(result)
+            } catch (error: CancellationException) {
+                tell("导入已取消，已完成的页面保留")
+            } catch (error: OutOfMemoryError) {
+                fail("可用内存不足，请使用更小或更少页的文件后重试")
+            } catch (error: Exception) {
+                fail(error.message ?: "导入失败，请重试")
+            } finally {
+                mutable.update { it.copy(busy = null, models = actions.modelStates()) }
+            }
         }
-        if (result.pages.isNotEmpty()) {
-            mutable.update { it.copy(snapshot = it.snapshot.copy(pages = it.snapshot.pages + result.pages, selectedId = result.pages.last().id)) }
-            showPreview(result.pages.last().id)
-            syncHistory()
-        }
-        tell("已导入 ${result.pages.size} 张" + if (result.failures.isEmpty()) "" else "；${result.failures.joinToString("；")}")
     }
+
+    private fun summariseImport(result: app.mathslice.mobile.feature.IntakeResult) {
+        val parts = mutableListOf("已导入 ${result.importedCount} 张")
+        if (result.failures.isNotEmpty()) parts += result.failures.joinToString("；")
+        tell(parts.joinToString("；"))
+        // Deleting the source is a separate, explicit decision. Only offer it when the provider
+        // actually granted write access, and never when nothing was imported.
+        if (result.importedCount == 0 || !mutable.value.preferences.askDeleteSource) return
+        val prompt = app.mathslice.mobile.feature.DeletePrompt(
+            deletable = result.sources.filter { it.deletable },
+            blocked = result.sources.filterNot { it.deletable },
+            importedPages = result.importedCount
+        )
+        if (prompt.total > 0) mutable.update { it.copy(intake = IntakeUiState(prompt = prompt)) }
+    }
+
+    fun deleteImportedSources(remove: Boolean) {
+        val prompt = mutable.value.intake.prompt ?: return
+        if (!remove) { mutable.update { it.copy(intake = IntakeUiState()) }; return }
+        viewModelScope.launch {
+            val errors = mutableListOf<String>()
+            prompt.deletable.forEach { info ->
+                intake.deleteSource(info)?.let { reason -> errors += "${info.displayName}：$reason" }
+            }
+            mutable.update { it.copy(intake = IntakeUiState(deleteError = errors.joinToString("；").ifEmpty { null })) }
+            tell(if (errors.isEmpty()) "已删除 ${prompt.deletable.size} 个源文件" else "部分源文件保留：${errors.joinToString("；")}")
+        }
+    }
+
+    /** Shares arrive as a single intent; the Activity forwards every URI here. */
+    fun importShared(uris: List<Uri>) = import(uris)
+
+    fun dismissIntake() { mutable.update { it.copy(intake = IntakeUiState()) } }
 
     fun export(single: String? = null, failedOnly: Boolean = false) {
         val snapshot = mutable.value.page ?: return

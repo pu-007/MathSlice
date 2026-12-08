@@ -34,7 +34,7 @@
       "recognised": true,
       "detectorTier": "small",
       "recognizerTier": "small",
-      "elapsedMs": 408
+      "elapsedMs": 397
     },
     {
       "name": "2.webp",
@@ -77,7 +77,7 @@
       "recognised": true,
       "detectorTier": "small",
       "recognizerTier": "small",
-      "elapsedMs": 216
+      "elapsedMs": 249
     },
     {
       "name": "3.webp",
@@ -124,7 +124,7 @@
       "recognised": true,
       "detectorTier": "small",
       "recognizerTier": "small",
-      "elapsedMs": 262
+      "elapsedMs": 268
     },
     {
       "name": "4.webp",
@@ -164,7 +164,7 @@
       "recognised": true,
       "detectorTier": "small",
       "recognizerTier": "small",
-      "elapsedMs": 226
+      "elapsedMs": 260
     },
     {
       "name": "5.webp",
@@ -180,7 +180,7 @@
       "recognised": true,
       "detectorTier": "small",
       "recognizerTier": "small",
-      "elapsedMs": 221
+      "elapsedMs": 209
     }
   ]
 }

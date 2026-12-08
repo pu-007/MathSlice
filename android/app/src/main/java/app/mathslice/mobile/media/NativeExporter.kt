@@ -55,21 +55,28 @@ class NativeExporter(private val context: Context) {
         Geometry.validate(page)
         currentCoroutineContext().ensureActive()
         val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
-            require(info.size.width == page.width && info.size.height == page.height) { "原图尺寸与项目不一致" }
+            // The page stores rotated dimensions; the source keeps its original orientation.
+            val (expectedWidth, expectedHeight) = page.edit.rotation.size(info.size.width, info.size.height)
+            require(expectedWidth == page.width && expectedHeight == page.height) { "原图尺寸与项目不一致" }
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
         }
+        // Rotate once per export instead of per region, so a quarter turn costs one transform.
+        val oriented = if (page.edit.rotation == Rotation.NONE) bitmap else android.graphics.Bitmap.createBitmap(
+            bitmap, 0, 0, bitmap.width, bitmap.height,
+            android.graphics.Matrix().apply { postRotate(page.edit.rotation.quarterTurns * 90f) }, true
+        ).also { if (it !== bitmap) bitmap.recycle() }
         try {
             val coroutine = currentCoroutineContext()
-            val format = PngEncoder.formatFor(page.grayscale, bitmap.hasAlpha())
+            val format = PngEncoder.formatFor(page.grayscale, oriented.hasAlpha())
             val base = page.name.substringBeforeLast('.').replace(Regex("[^\\p{L}\\p{N}_-]"), "_").take(48).ifBlank { "MathSlice" }
             regions.mapIndexed { index, region ->
                 coroutine.ensureActive()
                 val name = String.format(Locale.ROOT, "%s_%s_%d_%s.png", base, region.label, System.currentTimeMillis(), newId().take(8))
                 val result = try {
                     require(region.bounds.valid()) { "区域边界无效" }
-                    val rect = region.bounds.pixels(bitmap.width, bitmap.height)
+                    val rect = region.bounds.pixels(oriented.width, oriented.height)
                     require(rect.width > 0 && rect.height > 0) { "区域为空" }
-                    val uri = writePng(bitmap, rect, format, name) { coroutine.ensureActive() }
+                    val uri = writePng(oriented, rect, format, name) { coroutine.ensureActive() }
                     ExportEntry(region.id, name, uri = uri.toString())
                 } catch (error: CancellationException) {
                     throw error
@@ -81,7 +88,8 @@ class NativeExporter(private val context: Context) {
                 result
             }
         } finally {
-            bitmap.recycle()
+            oriented.recycle()
+            if (oriented !== bitmap) bitmap.recycle()
         }
     } }
 

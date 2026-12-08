@@ -21,6 +21,7 @@ import app.mathslice.mobile.ui.EditorHost
 import app.mathslice.mobile.ui.MathSliceApp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 /**
@@ -30,10 +31,10 @@ import kotlinx.coroutines.withContext
 class MainActivity : ComponentActivity() {
     private lateinit var model: EditorViewModel
     private var trashPending: Pair<String, Boolean>? = null
+    private var pendingShare: List<Uri>? = null
 
     private val images = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        uris.forEach { uri -> runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } }
-        if (uris.isNotEmpty()) model.import(uris)
+        if (uris.isNotEmpty()) importDocuments(uris)
     }
     private val backup = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { it?.let(model::backup) }
     private val restore = registerForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(model::restoreBackup) }
@@ -66,9 +67,50 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** ACTION_SEND / ACTION_SEND_MULTIPLE / ACTION_VIEW of an image or PDF. */
+    private fun sharedUris(intent: Intent?): List<Uri>? {
+        val action = intent?.action ?: return null
+        if (action !in setOf(Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE, Intent.ACTION_VIEW)) return null
+        val uris = when (action) {
+            Intent.ACTION_SEND_MULTIPLE -> intent.streamList()
+            Intent.ACTION_VIEW -> listOfNotNull(intent.data)
+            else -> listOfNotNull(intent.stream())
+        }.filter { it.scheme != null }
+        return uris.ifEmpty { null }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun Intent.stream(): Uri? = getParcelableExtra(Intent.EXTRA_STREAM) as? Uri
+
+    @Suppress("DEPRECATION")
+    private fun Intent.streamList(): List<Uri> =
+        getParcelableArrayListExtra<android.os.Parcelable>(Intent.EXTRA_STREAM)?.filterIsInstance<Uri>().orEmpty()
+
+    private fun importDocuments(uris: List<Uri>) {
+        uris.forEach { uri -> runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } }
+        model.import(uris)
+    }
+
+    /** Waits until the ViewModel has finished loading so a cold-start share is not dropped. */
+    private fun flushShare() {
+        val uris = pendingShare ?: return
+        lifecycleScope.launch {
+            model.state.first { !it.loading }
+            pendingShare = null
+            importDocuments(uris)
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        sharedUris(intent)?.let { uris -> pendingShare = uris; flushShare() }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        pendingShare = sharedUris(intent)
         savedInstanceState?.getString("trashPage")?.let { trashPending = it to savedInstanceState.getBoolean("trashWanted") }
         model = ViewModelProvider(this)[EditorViewModel::class.java]
         model.requestSourceTrash = { page, wanted, allowPrompt -> runOnUiThread { requestTrash(page, wanted, allowPrompt) } }
@@ -76,13 +118,14 @@ class MainActivity : ComponentActivity() {
             MathSliceApp(
                 model = model,
                 host = EditorHost(
-                    importImages = { images.launch(arrayOf("image/jpeg", "image/png", "image/webp")) },
+                    importImages = { images.launch(IMPORT_MIME_TYPES) },
                     manageMedia = ::requestManage,
                     exportBackup = { backup.launch("MathSlice-${System.currentTimeMillis()}.mathslice") },
                     restoreBackup = { restore.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }
                 )
             )
         }
+        flushShare()
     }
 
     private fun requestManage() {
@@ -113,6 +156,13 @@ class MainActivity : ComponentActivity() {
             trashPending = null
             model.tell("系统来源无法回收，应用副本已保留：${it.message}")
         }
+    }
+
+    private companion object {
+        /** Images plus PDF; PDFs are rasterized into pages by the import pipeline. */
+        val IMPORT_MIME_TYPES = arrayOf(
+            "image/jpeg", "image/png", "image/webp", "image/heic", "image/heif", "application/pdf"
+        )
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

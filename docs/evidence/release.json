@@ -1,11 +1,11 @@
 {
-  "version": "0.4.0",
-  "versionCode": 400,
+  "version": "0.5.0",
+  "versionCode": 500,
   "minSdk": 31,
   "targetSdk": 37,
-  "apk": "MathSlice-v0.4.0-debug.apk",
-  "bytes": 63248295,
-  "sha256": "aa2cf39bb9caa70efff567ff76a58d0a48dafcf98a9b37f0e97414e72fa50a6f",
+  "apk": "MathSlice-v0.5.0-debug.apk",
+  "bytes": 63367462,
+  "sha256": "ec4b92fa76a78e41a9aae13b1e7031e9e849604601cbf504fe7981fa6d95d90e",
   "abis": [
     "arm64-v8a",
     "x86_64"
@@ -19,14 +19,16 @@
     "suites": [
       "app.mathslice.mobile.GeometryTest",
       "app.mathslice.mobile.QuestionNumberTest",
-      "app.mathslice.mobile.AnchorPlannerTest"
+      "app.mathslice.mobile.AnchorPlannerTest",
+      "app.mathslice.mobile.RotationTest",
+      "app.mathslice.mobile.IntakeKindTest"
     ],
-    "tests": "31",
+    "tests": "46",
     "failures": "0",
     "errors": "0"
   },
-  "instrumentation": "18 passed; 0 failures",
-  "lint": "0 errors, 17 warnings",
+  "instrumentation": "26 passed; 0 failures",
+  "lint": "0 errors, 18 warnings",
   "device": "API 37 x86_64 local emulator; no physical phone claim",
   "models": {
     "default": "det_small + rec_small",
@@ -37,5 +39,11 @@
     ],
     "bundled": false,
     "verification": "revision-pinned URL + SHA-256 checked before first use"
-  }
+  },
+  "features": [
+    "share/SEND/SEND_MULTIPLE/VIEW import",
+    "PDF page rasterization",
+    "90-degree rotation",
+    "delete-source confirmation"
+  ]
 }

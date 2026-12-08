@@ -390,6 +390,81 @@ class NativePipelineTest {
         assertFalse(partial.exists())
     }
 
+    @Test fun rotationIsStoredAndAppliedToExportedPixels() = runBlocking {
+        // Fixture is red/green over blue/yellow, so a quarter turn is observable in pixel data.
+        val page = store.importStream(ByteArrayInputStream(fixture()), "MathSliceTest-rotation.png", 0)
+        val rotated = app.mathslice.mobile.core.model.RotationMath.page(page, app.mathslice.mobile.core.model.Rotation.CLOCKWISE)
+        val saved = page.copy(edit = rotated.edit, width = rotated.width, height = rotated.height, revision = 1)
+        store.save(saved)
+        assertEquals(1800, saved.width)
+        assertEquals(1200, saved.height)
+        // The preview must follow the stored rotation, not the raw file.
+        val preview = store.preview(saved)
+        try {
+            assertEquals(1800, preview.width)
+            assertEquals(1200, preview.height)
+        } finally {
+            preview.recycle()
+        }
+        val region = Geometry.regions(saved.edit).single()
+        val entry = NativeExporter(context).export(saved, store.original(saved), listOf(region)).single()
+        assertNull(entry.error)
+        exported += Uri.parse(entry.uri)
+        val decoded = ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, Uri.parse(entry.uri))) { d, _, _ ->
+            d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        }
+        try {
+            assertEquals(1800, decoded.width)
+            assertEquals(1200, decoded.height)
+            // Clockwise turn: the original top-left (red) lands top-right, and the original
+            // bottom-left (blue) lands top-left.
+            assertEquals(Color.RED, decoded.getPixel(decoded.width - 60, 60))
+            assertEquals(Color.BLUE, decoded.getPixel(60, 60))
+        } finally {
+            decoded.recycle()
+        }
+        // Reload from disk: rotation has to survive the manifest.
+        val reloaded = ProjectStore(context, root).load().pages.single()
+        assertEquals(app.mathslice.mobile.core.model.Rotation.CLOCKWISE, reloaded.edit.rotation)
+        assertEquals(1800, reloaded.width)
+    }
+
+    @Test fun sharedPdfRasterizesIntoIndependentPages() = runBlocking {
+        // A scanned multi-page PDF must arrive as separate page images, not one blob.
+        val info = app.mathslice.mobile.data.intake.PdfRasterizer(
+            testContext.assets.open("pdf-3pages.pdf").use { stream ->
+                File(context.cacheDir, "pdf-fixture-${newId()}.pdf").apply { outputStream().use { stream.copyTo(it) } }
+            }
+        ).use { pdf ->
+            assertEquals(3, pdf.pageCount)
+            val pages = (0 until pdf.pageCount).map { pdf.render(it) }
+            pages.forEachIndexed { index, page ->
+                assertEquals(index, page.index)
+                assertTrue("page ${index + 1} bytes", page.bytes.size > 1024)
+                // Rendered pages are upright A4-ish sheets, not thumbnails or rotated scans.
+                assertTrue("page ${index + 1} size", page.width > 800 && page.height > page.width)
+                val decoded = android.graphics.BitmapFactory.decodeByteArray(page.bytes, 0, page.bytes.size)
+                try {
+                    // Watermark text near the top means the page actually rendered, not just white.
+                    val dark = (0 until minOf(240, decoded.height)).sumOf { y ->
+                        (0 until decoded.width step 8).count { x -> decoded.getPixel(x, y) != android.graphics.Color.WHITE }
+                    }
+                    assertTrue("page ${index + 1} appears blank", dark > 20)
+                } finally {
+                    decoded.recycle()
+                }
+            }
+            JSONObject().put("pages", pdf.pageCount).put("width", pages.first().width).put("height", pages.first().height)
+        }
+        File(reports, "pdf-pages.json").writeText(info.toString(2))
+    }
+
+    @Test fun imageAndPdfKindsComeFromMimeAndName() {
+        assertEquals(app.mathslice.mobile.data.intake.IntakeKind.PDF, app.mathslice.mobile.data.intake.IntakeKind.of("application/pdf", "x"))
+        assertEquals(app.mathslice.mobile.data.intake.IntakeKind.IMAGE, app.mathslice.mobile.data.intake.IntakeKind.of("image/png", "x.png"))
+        assertNull(app.mathslice.mobile.data.intake.IntakeKind.of("text/plain", "x.txt"))
+    }
+
     @Test fun everyCatalogueEntryMatchesItsPinnedContract() {
         val seen = mutableSetOf<String>()
         Models.all.forEach { spec ->

@@ -23,6 +23,7 @@ data class EditorUiState(
     val canUndo: Boolean = false,
     val canRedo: Boolean = false,
     val suggestion: PendingSuggestion? = null,
+    val intake: IntakeUiState = IntakeUiState(),
     val models: List<ModelState> = emptyList(),
     val selectedModel: app.mathslice.mobile.data.model.ModelSelection = app.mathslice.mobile.data.model.ModelSelection()
 ) {

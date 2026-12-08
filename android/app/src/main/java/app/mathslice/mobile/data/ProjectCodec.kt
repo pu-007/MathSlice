@@ -29,6 +29,7 @@ object ProjectCodec {
             put("rows", cuts(page.edit.rows)); put("cols", cuts(page.edit.cols))
             put("excluded", JSONArray(page.edit.excluded.toList()))
             put("crop", bounds(page.edit.crop)); put("mode", page.edit.mode.name)
+            put("rotation", page.edit.rotation.name)
             put("boxes", JSONArray().apply { page.edit.boxes.forEach { put(JSONObject().put("id", it.id).put("bounds", bounds(it.bounds)).put("excluded", it.excluded)) } })
         })
         put("exportRevision", page.exportRevision)
@@ -59,6 +60,7 @@ object ProjectCodec {
                 excluded = (0 until excluded.length()).map { excluded.getString(it) }.toSet(),
                 crop = edit.optJSONObject("crop")?.let(::bounds) ?: Bounds(),
                 mode = EditMode.valueOf(edit.optString("mode", "GRID")),
+                rotation = Rotation.ofName(edit.optString("rotation", Rotation.NONE.name)),
                 boxes = (0 until boxes.length()).map { i ->
                     boxes.getJSONObject(i).let { Extraction(it.getString("id"), bounds(it.getJSONObject("bounds")), it.optBoolean("excluded")) }
                 }

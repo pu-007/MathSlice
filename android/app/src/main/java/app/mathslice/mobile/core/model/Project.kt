@@ -33,7 +33,9 @@ enum class EditMode { GRID, BOXES }
 data class Edit(
     val rows: List<Cut> = emptyList(), val cols: List<Cut> = emptyList(),
     val excluded: Set<String> = emptySet(), val crop: Bounds = Bounds(),
-    val boxes: List<Extraction> = emptyList(), val mode: EditMode = EditMode.GRID
+    val boxes: List<Extraction> = emptyList(), val mode: EditMode = EditMode.GRID,
+    /** Quarter turns applied on top of the imported original; the original file never changes. */
+    val rotation: Rotation = Rotation.NONE
 )
 
 data class Region(val id: String, val bounds: Bounds, val excluded: Boolean, val label: String)
@@ -50,7 +52,15 @@ data class Page(
     val grayscale: Boolean? = null
 )
 
-data class Preferences(val defaultRows: Int = 3, val autoTrash: Boolean = false, val introduced: Boolean = false)
+data class Preferences(
+    val defaultRows: Int = 3,
+    val autoTrash: Boolean = false,
+    val introduced: Boolean = false,
+    /** Ask, on every shared/PDF import, whether to delete the source document. Off by default. */
+    val askDeleteSource: Boolean = true,
+    /** Remembered answer for the import screen; only used when [askDeleteSource] is false. */
+    val deleteSource: Boolean = false
+)
 
 /** Project list plus the id the user last looked at; list order is the queue order. */
 data class ProjectSnapshot(val pages: List<Page> = emptyList(), val selectedId: String? = null) {

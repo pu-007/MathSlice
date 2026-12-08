@@ -5,7 +5,7 @@
 | 层 | 目录 | 职责 |
 | --- | --- | --- |
 | core | `core/model`, `core/anchor` | 纯 Kotlin：几何、历史、序号解析、锚点规划、字符混淆修复。无 Android 依赖，可 JVM 单测 |
-| data | `data`, `data/model` | 原子清单、原图/预览/缩略图、备份恢复、模型下载与校验 |
+| data | `data`, `data/model`, `data/intake` | 原子清单、原图/预览/缩略图、备份恢复、模型下载与校验、分享导入与 PDF 拆页 |
 | feature | `feature` | `EditorActions` 承载用例与副作用，`EditorViewModel` 只做状态映射 |
 | ui | `ui` | Compose 渲染、画布手势、底部操作、面板；不直接访问存储或导出器 |
 
@@ -20,6 +20,8 @@ AGP 9.4.1、Kotlin/Compose 编译插件 2.4.0、Compose UI/Foundation 1.11.2、M
 ## 状态与几何
 
 `Page` 保存方向校正后的尺寸、SHA-256、修订号、回收状态、导出记录，以及导入时缓存的 `grayscale`（决定 PNG 用灰度还是彩色编码，避免导出时再扫全图）。`Edit` 同时保存切线、裁边、忽略集合、独立矩形与当前模式；切换模式不转换另一种模式。
+
+`Edit.rotation` 保存 0/90/180/270 的顺时针四分之一转。旋转是编辑而不是改写原图：`RotationMath` 把点、矩形、裁边与切线映射到新轴向（横线在四分之一转后变竖线），忽略区域按面积重新推导；导出与预览都按该字段应用旋转。
 
 坐标是原图 [0,1]，像素边界用 round(position × dimension)，相邻区域共用边界。网格区域 ID 由四条边界 ID 组成；插线继承忽略，合并时只有全部面积已忽略才继续忽略。每方向最多 32 条切线、最多 64 个框，矩形允许重叠并分别导出。
 
@@ -40,6 +42,10 @@ MediaStore 用 `IS_PENDING=1` 和任务日志；写完且 `IS_PENDING=0` 才记�
 PNG 逐行读取指定矩形，8 位灰度/RGB/RGBA、SUB 滤波、DEFLATE level 1、分块 IDAT 与 CRC32。灰度/彩色/透明原图均逐像素回归。
 
 单张上限 80 MiB、4800 万像素、单边 32767px。4000×6000 的 RGBA 全图约 91.6 MiB，预览有界不消除原图解码峰值。
+
+## 导入
+
+所有入口（分享、打开方式、应用内选择器）汇入同一条 `IntakeActions` 链路：先 `IntakeInspector` 检查 MIME/扩展名、可读性与写权限，图片直接暂存，PDF 用系统 `PdfRenderer` 逐页渲染为长边 2200px 的白底 JPEG，然后全部走 `ProjectStore.importStream`，因此去重、原子清单、预览与缩略图规则完全一致。整批渲染成功才提交；单份 PDF ≤40 页、单次 ≤60 页。删除源文件是导入后的独立确认，只有真正持有写权限的来源才可删除。
 
 ## 模型
 
