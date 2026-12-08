@@ -8,16 +8,21 @@ export function quickCrop(page: LoadedPage, apply: (bounds: CropBounds) => void)
   const content = dialog('快速裁边', '<p>拖动四角或边缘去掉多余边框；拖动框内可移动选区。原图保留，应用后可撤销。</p><div class="crop-stage"><canvas id="crop-canvas" aria-label="拖动裁剪框的角点和边缘调整保留区域"></canvas></div><p id="crop-size"></p><div class="crop-actions"><button id="crop-reset" class="button secondary">恢复完整图片</button><button id="crop-apply" class="button primary">应用裁边</button></div>');
   content.closest('.dialog')!.classList.add('crop-dialog');
   const canvas = element<HTMLCanvasElement>('crop-canvas');
+  const root = element('dialog-root');
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('无法创建裁边画布');
   let draft = { ...cropBounds(page.record.edit) };
   let rect = { x: 0, y: 0, width: 1, height: 1 };
   let drag: { pointer: number; startX: number; startY: number; before: CropBounds; edges: Edge[] } | undefined;
+  let drawFrame = 0;
   const { width, height } = page.record;
   function draw(): void {
     const w = Math.max(1, canvas.parentElement!.clientWidth), h = Math.max(1, canvas.parentElement!.clientHeight), dpr = Math.min(devicePixelRatio || 1, 2);
-    canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
-    canvas.style.width = `${w}px`; canvas.style.height = `${h}px`;
+    const pixelWidth = Math.round(w * dpr), pixelHeight = Math.round(h * dpr);
+    if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
+    if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
+    if (canvas.style.width !== `${w}px`) canvas.style.width = `${w}px`;
+    if (canvas.style.height !== `${h}px`) canvas.style.height = `${h}px`;
     ctx!.setTransform(dpr, 0, 0, dpr, 0, 0); ctx!.clearRect(0, 0, w, h);
     const scale = Math.min((w - 36) / width, (h - 36) / height);
     rect = { x: (w - width * scale) / 2, y: (h - height * scale) / 2, width: width * scale, height: height * scale };
@@ -37,16 +42,25 @@ export function quickCrop(page: LoadedPage, apply: (bounds: CropBounds) => void)
     const pixels = pixelRect(draft, width, height);
     element('crop-size').textContent = pixels ? `保留 ${pixels.width} × ${pixels.height} 原图像素` : '请调整有效裁边区域';
   }
-  const observer = new ResizeObserver(draw); observer.observe(canvas.parentElement!);
-  const root = element('dialog-root');
-  const cleanup = new MutationObserver(() => { if (!root.contains(canvas)) { observer.disconnect(); cleanup.disconnect(); } });
+  const scheduleDraw = (): void => {
+    if (drawFrame) return;
+    drawFrame = requestAnimationFrame(() => { drawFrame = 0; if (root.contains(canvas)) draw(); });
+  };
+  const cancelDrag = (): void => {
+    if (!drag) return;
+    draft = drag.before;
+    drag = undefined;
+    scheduleDraw();
+  };
+  const observer = new ResizeObserver(scheduleDraw); observer.observe(canvas.parentElement!);
+  const cleanup = new MutationObserver(() => { if (!root.contains(canvas)) { observer.disconnect(); cleanup.disconnect(); if (drawFrame) cancelAnimationFrame(drawFrame); drawFrame = 0; } });
   cleanup.observe(root, { childList: true });
   const position = (event: PointerEvent): { x: number; y: number } => {
     const box = canvas.getBoundingClientRect();
     return { x: (event.clientX - box.left - rect.x) / rect.width, y: (event.clientY - box.top - rect.y) / rect.height };
   };
   canvas.addEventListener('pointerdown', event => {
-    if (drag) { drag = undefined; return; }
+    if (drag) { cancelDrag(); return; }
     if (event.pointerType === 'mouse' && event.button !== 0) return;
     const p = position(event), thresholdX = 24 / rect.width, thresholdY = 24 / rect.height;
     const edges: Edge[] = [];
@@ -70,12 +84,12 @@ export function quickCrop(page: LoadedPage, apply: (bounds: CropBounds) => void)
       const shiftX = clamp(dx, -before.left, 1 - before.right), shiftY = clamp(dy, -before.top, 1 - before.bottom);
       draft = { left: before.left + shiftX, right: before.right + shiftX, top: before.top + shiftY, bottom: before.bottom + shiftY };
     }
-    draw();
+    scheduleDraw();
   });
   canvas.addEventListener('pointerup', event => { if (drag?.pointer === event.pointerId) { drag = undefined; if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId); } });
-  canvas.addEventListener('pointercancel', () => { if (drag) draft = drag.before; drag = undefined; draw(); });
-  canvas.addEventListener('lostpointercapture', () => { drag = undefined; });
-  element('crop-reset').addEventListener('click', () => { draft = { left: 0, top: 0, right: 1, bottom: 1 }; draw(); });
+  canvas.addEventListener('pointercancel', cancelDrag);
+  canvas.addEventListener('lostpointercapture', cancelDrag);
+  element('crop-reset').addEventListener('click', () => { draft = { left: 0, top: 0, right: 1, bottom: 1 }; scheduleDraw(); });
   element('crop-apply').addEventListener('click', () => { apply(draft); closeModal(); });
   draw();
 }

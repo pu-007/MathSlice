@@ -32,10 +32,27 @@ async def main():
             await page.locator('#file-input').set_input_files({'name':'crop-test.png','mimeType':'image/png','buffer':png()});await settled(page)
             await expect(page.locator('#add-col')).to_be_visible()
             await page.locator('#quick-crop').click()
+            await page.evaluate('''() => {
+                const canvas=document.querySelector('#crop-canvas');
+                window.__cropCanvasSizeWrites=0;
+                for(const property of ['width','height']){
+                    const descriptor=Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype,property);
+                    Object.defineProperty(canvas,property,{configurable:true,get(){return descriptor.get.call(this);},set(value){if(value===descriptor.get.call(this))window.__cropCanvasSizeWrites++;descriptor.set.call(this,value);}});
+                }
+            }''')
             for start,end in [((0,0),(.1,.1)),((1,1),(.9,.9))]:
                 await page.mouse.move(**await crop_point(page,*start));await page.mouse.down()
                 await page.mouse.move(**await crop_point(page,*end),steps=10);await page.mouse.up()
             await expect(page.locator('#crop-size')).to_have_text('保留 960 × 1440 原图像素')
+            # Cancel restores the crop draft instead of applying a partial gesture.
+            start=await crop_point(page,.9,.9);end=await crop_point(page,.85,.85)
+            await page.mouse.move(**start);await page.mouse.down();await page.mouse.move(**end,steps=4)
+            await expect(page.locator('#crop-size')).to_have_text('保留 900 × 1350 原图像素')
+            await page.locator('#crop-canvas').dispatch_event('pointercancel',{'pointerId':1,'pointerType':'mouse'})
+            await expect(page.locator('#crop-size')).to_have_text('保留 960 × 1440 原图像素')
+            await page.mouse.up()
+            resize_writes=await page.evaluate('window.__cropCanvasSizeWrites')
+            assert resize_writes==0,resize_writes
             await page.locator('#crop-apply').click()
             await expect(page.locator('#image-info')).to_contain_text('裁边 960×1440')
             await page.locator('#undo').click()
@@ -51,7 +68,7 @@ async def main():
             await page.reload();await settled(page)
             await expect(page.locator('#image-info')).to_contain_text('裁边 960×1440')
             await expect(page.locator('#image-info')).to_contain_text('2 个有效区域')
-            results.append({'device':name,'crop':[960,1440],'export':size,'undoRedoAndReload':'passed'})
+            results.append({'device':name,'crop':[960,1440],'export':size,'undoRedoAndReload':'passed','repeatedCanvasResizeWritesDuringDrag':resize_writes,'pointerCancel':'restored previous crop'})
             await context.close()
         await browser.close()
     (ARTIFACTS/'crop-report.json').write_text(json.dumps(results,ensure_ascii=False,indent=2));print(json.dumps(results,ensure_ascii=False,indent=2))

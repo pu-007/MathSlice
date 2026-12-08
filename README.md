@@ -120,7 +120,7 @@ APK 标准路径：`android/app/build/outputs/apk/debug/app-debug.apk`，当前�
 
 ## 兼容与性能边界
 
-- 产品优先轻量、响应快、操作直接：Web 首版生产资源当前为 JS 66.26 kB（gzip 24.87 kB）、CSS 12.02 kB（gzip 3.51 kB）；不为 v0.1 加入大型框架、OCR 或模型运行时。
+- 产品优先轻量、响应快、操作直接：Web 首版生产资源当前为 JS 66.44 kB（gzip 24.94 kB）、CSS 12.02 kB（gzip 3.51 kB）；不为 v0.1 加入大型框架、OCR 或模型运行时。
 - 队列和缩略图不会同时解码全部原图；当前页预览长边限制为 2048px。切线拖动按 `requestAnimationFrame` 合并绘制，导出按区域串行处理并释放临时画布，避免一次构造全部题目图像。
 - 性能仍取决于原图大小和设备内存。下列输入上限是保护措施，不是每台手机都能流畅处理到该上限的保证；实际设备测量与已验证范围见 [测试记录](docs/test-report.md) 和 [已知限制](docs/known-issues.md)。
 
