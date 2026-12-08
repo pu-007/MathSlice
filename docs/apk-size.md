@@ -18,7 +18,14 @@ APK 体积是产品约束，不是事后优化项。每次改动构建配置或�
 | `classes.dex` | 1.98 MB | ~2 MB | R8 已开启；新增依赖要复查 |
 | OCR 字典 | 73 KB | 73 KB | 必需，无法压缩 |
 
-`onnxruntime-mobile` 固定在 1.18.0：该 artifact 之后不再发布，但 Java API 与桌面版一致，现有检测/识别调用无需改写。若将来需要新算子，先验证模型能在 1.18.0 加载，再决定是否回到 `onnxruntime-android` 并接受体积回归。
+**已改为 `onnxruntime-android:1.20.0`。** 原先选的 `onnxruntime-mobile:1.18.0` 是 minimal
+build，只能读 ORT flatbuffer（`.ort`），对固定下载的 `.onnx` 模型直接报
+`ONNX format model is not supported in this build`，也就是说 v0.5.0 的 release 包在真机上无法识别。
+检测模型的 `ir_version` 是 10，需要运行时 ≥ 1.20；因此改为完整版，arm64 的 `.so` 约 17.5 MB。
+
+体积影响以实测为准（见 `docs/test-report.md`）：默认 `download` flavor 仍保持较小，`bundled`
+flavor 因为带两个 small 模型而明显更大。若要重新压缩体积，可考虑把模型转成 `.ort` 后再用
+minimal 运行时，但那需要在发布流程里增加一步离线转换。
 
 ## 构建变体
 

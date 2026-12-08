@@ -76,9 +76,11 @@ dependencies {
     implementation 'androidx.lifecycle:lifecycle-viewmodel-compose:2.10.0'
     implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.10.0'
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0'
-    // Mobile build of ONNX Runtime: same Java API, ~4 MB per ABI instead of ~40 MB.
-    // Pinned because the mobile artifact was frozen after 1.18.0.
-    implementation 'com.microsoft.onnxruntime:onnxruntime-mobile:1.18.0'
+    // Full ONNX Runtime. The `onnxruntime-mobile` artifact is a minimal build that can only load
+    // ORT flatbuffer models (.ort); it rejects the pinned `.onnx` files outright with
+    // "ONNX format model is not supported in this build". Since the models are downloaded as
+    // `.onnx` from the upstream PaddlePaddle repo, the full runtime is required.
+    implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.20.0'
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
