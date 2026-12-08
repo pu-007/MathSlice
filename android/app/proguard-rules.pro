@@ -1,21 +1,13 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
+# MathSlice release rules.
 #
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# ONNX Runtime reaches into Java classes from native code by *name* (JNI GetMethodID /
+# FindClass). Any renaming makes `OrtSession.run(...)` abort the process with
+# "java_class == null", which only shows up in release builds. Keep the whole package and the
+# enum/array signatures the JNI bridge looks up.
+-keep class ai.onnxruntime.** { *; }
+-keepclassmembers class ai.onnxruntime.** { *; }
+-dontwarn ai.onnxruntime.**
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
-
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
-
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Source/locals are useful for readable crash reports; the APK cost is negligible.
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
