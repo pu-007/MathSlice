@@ -12,8 +12,8 @@ android {
         applicationId "app.mathslice.mobile"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 500
-        versionName "0.5.0"
+        versionCode 510
+        versionName "0.5.1"
         ndk {
             // Phones only by default. The emulator ABI is opt-in:
             //   ./gradlew assembleDebug -PmathsliceAbi=x86_64

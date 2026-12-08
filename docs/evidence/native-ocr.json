@@ -24,17 +24,15 @@
         "(2)"
       ],
       "rows": [
-        0.33403724,
-        0.35871395,
-        0.6874302,
-        0.7070777,
-        0.7783828,
-        0.89366937
+        0.36871395,
+        0.71707773,
+        0.7883828,
+        0.92159605
       ],
       "recognised": true,
       "detectorTier": "small",
       "recognizerTier": "small",
-      "elapsedMs": 397
+      "elapsedMs": 391
     },
     {
       "name": "2.webp",
@@ -67,17 +65,17 @@
         "1"
       ],
       "rows": [
-        0.13469422,
-        0.23407096,
-        0.36344242,
-        0.50611866,
-        0.6706367,
-        0.90197074
+        0.14469421,
+        0.26245704,
+        0.3815936,
+        0.5161187,
+        0.68063676,
+        0.927654
       ],
       "recognised": true,
       "detectorTier": "small",
       "recognizerTier": "small",
-      "elapsedMs": 249
+      "elapsedMs": 243
     },
     {
       "name": "3.webp",
@@ -116,15 +114,15 @@
         "一"
       ],
       "rows": [
-        0.14042969,
-        0.32737187,
-        0.48499465,
-        0.904626
+        0.14200208,
+        0.33737186,
+        0.49499464,
+        0.92650676
       ],
       "recognised": true,
       "detectorTier": "small",
       "recognizerTier": "small",
-      "elapsedMs": 268
+      "elapsedMs": 381
     },
     {
       "name": "4.webp",
@@ -157,14 +155,14 @@
         "由表"
       ],
       "rows": [
-        0.1344994,
-        0.2886859,
-        0.89282995
+        0.14449939,
+        0.26977715,
+        0.9309274
       ],
       "recognised": true,
       "detectorTier": "small",
       "recognizerTier": "small",
-      "elapsedMs": 260
+      "elapsedMs": 264
     },
     {
       "name": "5.webp",
@@ -176,11 +174,13 @@
         "A",
         "x=1，"
       ],
-      "rows": [],
+      "rows": [
+        0.21450742
+      ],
       "recognised": true,
       "detectorTier": "small",
       "recognizerTier": "small",
-      "elapsedMs": 209
+      "elapsedMs": 312
     }
   ]
 }

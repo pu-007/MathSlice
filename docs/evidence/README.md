@@ -1,6 +1,6 @@
-# v0.5.0 验证证据
+# v0.5.1 验证证据
 
-2026-12-08 本地 API 37 模拟器实际输出；不代表真实手机表现。口径与未测范围见 [测试报告](../test-report.md)。
+2026-12-09 本地 API 37 模拟器实际输出；不代表真实手机表现。口径与未测范围见 [测试报告](../test-report.md)。
 
 | 文件 | 内容 |
 | --- | --- |
@@ -9,6 +9,7 @@
 | [native-ui-performance.json](native-ui-performance.json) | Compose 按钮到记录持久化及界面完成的三次样本 |
 | [native-comparison.json](native-comparison.json) | 局部与完整操作分开计算的观测倍数 |
 | [native-ocr.json](native-ocr.json) | small 检测 + small 识别在五页的框数、锚点、建议横线与识别样例 |
+| [native-row-proposal.json](native-row-proposal.json) | v0.5.1 自动横线提案：题数、横线、置信度（真实五页） |
 | [native-model-download.json](native-model-download.json) | Android HTTP Range 续传、最终大小与官方哈希、缓存复用 |
 | [native-png-pixels.json](native-png-pixels.json) | GRAY/RGB/RGBA 共 69,741 个像素逐点一致 |
 | [native-exif.json](native-exif.json) | EXIF 方向 1–8 的校正尺寸 |
