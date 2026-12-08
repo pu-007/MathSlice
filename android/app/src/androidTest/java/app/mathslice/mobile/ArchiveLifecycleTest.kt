@@ -198,6 +198,23 @@ class ArchiveLifecycleTest {
         assertNotNull("当前页面应保持存在", pages().firstOrNull { it.id == other.id })
     }
 
+    @Test fun shareArrivingWhileBusyIsQueuedNotDropped() {
+        val uri = publishImage("MathSliceQueued-${System.nanoTime()}.png")
+        // Queue a share while an archive is still running; it must be imported afterwards.
+        val before = model.state.value.snapshot.pages.map { it.id }.toSet()
+        compose.runOnIdle {
+            model.addCut(true)
+            model.import(listOf(uri))
+        }
+        compose.waitUntil(60000) {
+            val state = model.state.value
+            state.busy == null && state.snapshot.pages.any { it.id !in before }
+        }
+        val imported = model.state.value.snapshot.pages.first { it.id !in before }
+        created += imported
+        assertNull("排队的导入不应停留在出错状态", model.state.value.error)
+    }
+
     @Test fun archiveFailureDoesNotLeaveBusyOrCrash() {
         val page = importAndSelect(publishImage("MathSliceArchiveSafe-${System.nanoTime()}.png"))
         // Archiving twice must be a no-op the second time, not an exception.

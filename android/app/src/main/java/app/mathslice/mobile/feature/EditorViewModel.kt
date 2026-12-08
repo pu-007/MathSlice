@@ -53,6 +53,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
             mutable.update { it.copy(snapshot = snapshot.copy(selectedId = selected), preferences = preferences, loading = false, models = models, selectedModel = actions.selection()) }
             actions.recoverPending()
             showPreview(selected)
+            drainPendingImports()
         } catch (error: Exception) {
             mutable.update { it.copy(loading = false, error = "无法读取项目：${error.message}。请保留应用数据。") }
         }
@@ -201,14 +202,30 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         edit(Geometry.crop(page.edit, crop, page.width, page.height))
     }
 
+    /** A share that arrives while the app is busy is queued, never dropped on the floor. */
+    private val pendingImports = java.util.concurrent.ConcurrentLinkedQueue<Uri>()
+
     /**
      * Imports images and PDFs from any entry point. PDFs are rasterized page by page and then take
      * the same path as images, so one import can produce a mixed multi-page queue.
+     *
+     * The system can deliver a share while a previous import or save is still running. Those URIs
+     * are buffered and picked up by [startImport] instead of being silently ignored, which used to
+     * look like "the shared image did nothing".
      */
     fun import(uris: List<Uri>) {
         if (uris.isEmpty()) return
+        if (mutable.value.loading) { pendingImports += uris; return }
+        if (mutable.value.busy != null) {
+            pendingImports += uris
+            tell("上一个任务结束后导入 ${uris.size} 张")
+            return
+        }
+        startImport(uris)
+    }
+
+    private fun startImport(uris: List<Uri>) {
         val state = mutable.value
-        if (state.busy != null || state.loading) return
         if (state.dirty) { fail("编辑尚未保存，请先重试保存"); return }
         mutable.update { it.copy(busy = "准备导入…") }
         taskJob = viewModelScope.launch {
@@ -230,8 +247,17 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                 fail(error.message ?: "导入失败，请重试")
             } finally {
                 mutable.update { it.copy(busy = null, models = actions.modelStates()) }
+                drainPendingImports()
             }
         }
+    }
+
+    /** Picks up shares that arrived during the previous import/save, so nothing is dropped. */
+    private fun drainPendingImports() {
+        if (pendingImports.isEmpty() || mutable.value.busy != null || mutable.value.loading) return
+        val queued = mutableListOf<Uri>()
+        while (true) queued += pendingImports.poll() ?: break
+        if (queued.isNotEmpty()) import(queued)
     }
 
     private fun summariseImport(result: app.mathslice.mobile.feature.IntakeResult) {
