@@ -34,88 +34,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 @Composable
-fun EditorBottomBar(model: EditorViewModel, state: EditorUiState, host: EditorHost, session: EditorSession, openSheet: (Sheet) -> Unit) {
-    val page = state.page
-    if (page == null) {
-        if (!state.loading) Surface(tonalElevation = 3.dp) {
-            Row(Modifier.navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
-                Button(onClick = host.importImages, enabled = state.enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("导入图片") }
-            }
-        }
-        return
-    }
-    val configuration = LocalConfiguration.current
-    val compact = isCompactHeight(configuration)
-    Surface(tonalElevation = 3.dp) {
-        Column(Modifier.navigationBarsPadding().padding(horizontal = 12.dp, vertical = 6.dp)) {
-            when {
-                session.tool == CanvasTool.CROP -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { session.tool = CanvasTool.EDIT }, Modifier.weight(1f).heightIn(min = 48.dp)) { Text("取消裁边") }
-                    Button(onClick = { model.applyCrop(session.cropDraft); session.tool = CanvasTool.EDIT }, Modifier.weight(1f).heightIn(min = 48.dp), enabled = session.cropDraft.valid()) { Text("应用裁边") }
-                }
-                compact -> Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(onClick = model::undo, enabled = state.enabled && state.canUndo) { Text("撤销") }
-                    TextButton(onClick = model::redo, enabled = state.enabled && state.canRedo) { Text("重做") }
-                    TextButton(onClick = { model.navigate(-1) }, enabled = state.enabled && !state.dirty) { Text("‹") }
-                    Text("${state.pageIndex + 1}/${state.active.size}", style = MaterialTheme.typography.labelSmall)
-                    TextButton(onClick = { model.navigate(1) }, enabled = state.enabled && !state.dirty) { Text("›") }
-                    Spacer(Modifier.weight(1f))
-                    OutlinedButton(onClick = { openSheet(Sheet.TOOLS) }, enabled = state.enabled, modifier = Modifier.heightIn(min = 48.dp)) { Text("工具") }
-                    PrimaryAction(model, state, page, session)
-                }
-                else -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { openSheet(Sheet.TOOLS) }, Modifier.weight(1f).heightIn(min = 48.dp), enabled = state.enabled) { Text("工具") }
-                    OutlinedButton(
-                        onClick = {
-                            if (page.edit.mode == EditMode.GRID) model.addCut(true) else session.toggleDrawBox()
-                        },
-                        Modifier.weight(1.2f).heightIn(min = 48.dp),
-                        enabled = state.enabled,
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = if (session.tool == CanvasTool.DRAW_BOX) MaterialTheme.colorScheme.primaryContainer else androidx.compose.ui.graphics.Color.Transparent
-                        )
-                    ) {
-                        Text(if (page.edit.mode == EditMode.GRID) "加横线" else if (session.tool == CanvasTool.DRAW_BOX) "完成画框" else "画新框")
-                    }
-                    Button(
-                        onClick = { model.export() },
-                        Modifier.weight(1.5f).heightIn(min = 48.dp).testTag("exportAll"),
-                        enabled = state.enabled && !state.dirty && Geometry.regions(page.edit).any { !it.excluded }
-                    ) { Text("导出本页") }
-                }
-            }
-            if (!compact) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton(onClick = model::undo, enabled = state.enabled && state.canUndo, modifier = Modifier.heightIn(min = 48.dp)) { Text("撤销") }
-                TextButton(onClick = model::redo, enabled = state.enabled && state.canRedo, modifier = Modifier.heightIn(min = 48.dp)) { Text("重做") }
-                TextButton(onClick = { model.navigate(-1) }, enabled = state.enabled && !state.dirty && state.pageIndex > 0, modifier = Modifier.heightIn(min = 48.dp)) { Text("‹") }
-                Text("${state.pageIndex + 1} / ${state.active.size}", style = MaterialTheme.typography.labelMedium)
-                TextButton(onClick = { model.navigate(1) }, enabled = state.enabled && !state.dirty && state.pageIndex < state.active.lastIndex, modifier = Modifier.heightIn(min = 48.dp)) { Text("›") }
-                TextButton(onClick = host.importImages, enabled = state.enabled, modifier = Modifier.heightIn(min = 48.dp)) { Text("导入") }
-            }
-
-        }
-    }
-}
-
-@Composable
-private fun PrimaryAction(model: EditorViewModel, state: EditorUiState, page: Page, session: EditorSession) {
-    if (session.tool == CanvasTool.DRAW_BOX || page.edit.mode == EditMode.BOXES) {
-        OutlinedButton(
-            onClick = session::toggleDrawBox,
-            enabled = state.enabled,
-            modifier = Modifier.heightIn(min = 48.dp)
-        ) { Text(if (session.tool == CanvasTool.DRAW_BOX) "完成画框" else "画新框") }
-    } else {
-        OutlinedButton(onClick = { model.addCut(true) }, enabled = state.enabled, modifier = Modifier.heightIn(min = 48.dp)) { Text("加横线") }
-    }
-    Button(
-        onClick = { model.export() },
-        enabled = state.enabled && !state.dirty && Geometry.regions(page.edit).any { !it.excluded },
-        modifier = Modifier.heightIn(min = 48.dp).testTag("exportAll")
-    ) { Text("导出本页") }
-}
-
-@Composable
 fun EditorContent(
     model: EditorViewModel,
     state: EditorUiState,
@@ -169,13 +87,13 @@ private fun PageEditor(model: EditorViewModel, state: EditorUiState, session: Ed
                     color = if (state.dirty) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+            Text(
+                "${Geometry.regions(page.edit).count { !it.excluded }} 个保留",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(end = 8.dp)
+            )
             TextButton(onClick = model::archive, enabled = state.enabled && !state.dirty) { Text("回收") }
-        }
-        if (!compact) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = page.edit.mode == EditMode.GRID, onClick = { session.tool = CanvasTool.EDIT; model.setMode(EditMode.GRID) }, enabled = state.enabled, label = { Text("切线") })
-            FilterChip(selected = page.edit.mode == EditMode.BOXES, onClick = { session.tool = CanvasTool.EDIT; model.setMode(EditMode.BOXES) }, enabled = state.enabled, label = { Text("框选") })
-            Spacer(Modifier.weight(1f))
-            Text("${Geometry.regions(page.edit).count { !it.excluded }} 个保留", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Box(
             Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceVariant),

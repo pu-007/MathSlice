@@ -73,10 +73,9 @@ class ComposeEditorTest {
         assertTrue(model.state.value.page!!.edit.excluded.isEmpty())
         compose.onNodeWithText("撤销", useUnmergedTree = true).performClick()
         compose.waitUntil { model.state.value.page!!.edit == original && !model.state.value.dirty }
-        compose.onNodeWithText("加横线").performClick()
+        compose.onNodeWithTag("addRow").performClick()
         compose.waitUntil { model.state.value.page!!.edit.rows.size == 4 && !model.state.value.dirty }
-        compose.onNodeWithText("工具").performClick()
-        compose.onNodeWithText("手动加列").performClick()
+        compose.onNodeWithTag("addCol").performClick()
         compose.waitUntil { model.state.value.page!!.edit.cols.size == 1 && !model.state.value.dirty }
         assertTrue(model.state.value.canUndo)
         compose.onNodeWithTag("exportAll").assertIsEnabled()
@@ -86,7 +85,7 @@ class ComposeEditorTest {
         val rows = model.state.value.page!!.edit.rows
         compose.onNodeWithText("框选", useUnmergedTree = true).performClick()
         compose.waitUntil { model.state.value.page!!.edit.mode == EditMode.BOXES && !model.state.value.dirty }
-        compose.onNodeWithText("画新框").performClick()
+        compose.onNodeWithTag("drawBox").performClick()
         compose.onNodeWithTag("pageCanvas").performTouchInput {
             down(imagePoint(.2f, .2f)); moveTo(imagePoint(.65f, .6f), 500); up()
         }
@@ -119,8 +118,7 @@ class ComposeEditorTest {
     }
 
     @Test fun cropAndMultiTouchCancellationAndModePersistence() {
-        compose.onNodeWithText("工具").performClick()
-        compose.onNodeWithText("快速裁边").performClick()
+        compose.onNodeWithText("裁边").performClick()
         compose.onNodeWithTag("pageCanvas").performTouchInput {
             down(imagePoint(.12f, .12f)); moveTo(imagePoint(.88f, .9f), 400); up()
         }
@@ -135,6 +133,23 @@ class ComposeEditorTest {
         assertEquals(crop, model.state.value.page!!.edit.crop)
         compose.onNodeWithText("撤销", useUnmergedTree = true).performClick()
         compose.waitUntil { model.state.value.page!!.edit.crop == Bounds() && !model.state.value.dirty }
+    }
+
+    @Test fun addRowTapsOnceAndLongPressStartsAutomaticSuggestion() {
+        val before = model.state.value.page!!.edit.rows.size
+        compose.onNodeWithTag("addRow").performClick()
+        compose.waitUntil { model.state.value.page!!.edit.rows.size == before + 1 && !model.state.value.dirty }
+        // Long-press must not also add a manual line; it opens the suggestion flow instead.
+        val afterTap = model.state.value.page!!.edit.rows.size
+        compose.onNodeWithTag("addRow").performTouchInput { longClick() }
+        compose.waitUntil(30000) {
+            val state = model.state.value
+            // Either a suggestion appeared, or the run settled (message/error, e.g. offline).
+            state.suggestion != null || (state.busy == null && (state.message != null || state.error != null))
+        }
+        assertEquals("长按不应加手工横线", afterTap, model.state.value.page!!.edit.rows.size)
+        compose.runOnIdle { model.dismissSuggestion(); model.clearError(); model.clearMessage() }
+        compose.waitUntil { model.state.value.busy == null }
     }
 
     @Test fun sameSourceFullUiExportPerformance() {

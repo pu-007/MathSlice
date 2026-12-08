@@ -75,7 +75,12 @@ class EditorActions(
         return changed
     }
 
-    suspend fun delete(page: Page) = persistence.withLock { store.remove(page) }
+    /** Delete is keyed by id so a stale in-memory copy can never resurrect a removed row. */
+    suspend fun delete(pageId: String) = persistence.withLock {
+        val current = store.load().pages.firstOrNull { it.id == pageId } ?: return@withLock
+        if (current.trashedAt == null) store.save(current.copy(trashedAt = System.currentTimeMillis()))
+        store.remove(current.copy(trashedAt = current.trashedAt ?: System.currentTimeMillis()))
+    }
     suspend fun savePreferences(preferences: Preferences) = withContext(kotlinx.coroutines.Dispatchers.IO) { store.savePreferences(preferences) }
 
     suspend fun backup(uri: Uri, resolver: android.content.ContentResolver) {
@@ -92,6 +97,7 @@ class EditorActions(
     suspend fun chooseModels(selection: app.mathslice.mobile.data.model.ModelSelection) = withContext(kotlinx.coroutines.Dispatchers.IO) { models.saveSelection(selection) }
     suspend fun download(spec: ModelSpec, progress: (Long, Long) -> Unit) = models.ensure(spec, progress)
     suspend fun deleteModel(spec: ModelSpec) = models.delete(spec)
+    suspend fun restoreBundledModel(spec: ModelSpec) = models.restoreBundled(spec)
     suspend fun ensureRecognizer(progress: (Long, Long) -> Unit) = models.ensure(models.selection().recognizer, progress)
 
     suspend fun recoverPending() = exporter.recoverPending()

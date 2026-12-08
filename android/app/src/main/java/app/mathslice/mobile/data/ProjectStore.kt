@@ -44,6 +44,8 @@ class ProjectStore(
     private val manifest = AtomicFile(File(directory, "projects.json"))
     private val mutex = Mutex()
     private var cached: ProjectSnapshot? = null
+    /** Bytes the cached snapshot was parsed from, so another instance's write is noticed. */
+    private var cachedBytes: ByteArray? = null
 
     /** Exposed for collaborators that need the same app context (intake inspector). */
     fun appContext(): Context = context
@@ -75,18 +77,34 @@ class ProjectStore(
     suspend fun load(): ProjectSnapshot = withContext(Dispatchers.IO) { mutex.withLock { loadLocked() } }
 
     private fun loadLocked(): ProjectSnapshot {
-        cached?.let { return it }
         if (!manifest.baseFile.exists() && !File(directory, "projects.json.bak").exists()) {
+            cachedBytes = null
             return ProjectSnapshot().also { cached = it }
         }
-        val json = JSONObject(manifest.openRead().bufferedReader().use { it.readText() })
+        // Compare the manifest bytes instead of trusting the instance cache: sharing the same
+        // directory between two stores (the ViewModel's and a screen's) must never produce a stale
+        // snapshot where a deleted page reappears.
+        val bytes = manifest.readFully()
+        cached?.let { if (cachedBytes.contentEquals(bytes)) return it }
+        val json = JSONObject(String(bytes))
         require(json.getInt("schema") == ProjectCodec.SCHEMA) { "不支持的项目版本；原数据已保留" }
         val selected = json.optString("selected").ifBlank { null }
         val array = json.getJSONArray("pages")
-        val pages = (0 until array.length()).map { ProjectCodec.decode(array.getJSONObject(it)) }
-        require(pages.map { it.id }.distinct().size == pages.size) { "项目标识重复" }
-        require(pages.all { original(it).isFile }) { "项目原图缺失；原数据已保留" }
-        return ProjectSnapshot(pages, selected).also { cached = it }
+        val decoded = (0 until array.length()).map { ProjectCodec.decode(array.getJSONObject(it)) }
+        require(decoded.map { it.id }.distinct().size == decoded.size) { "项目标识重复" }
+        // A single unreadable row must not block the whole editor: drop the orphan and keep going.
+        // The manifest is rewritten so the missing row cannot come back on the next launch.
+        val pages = decoded.filter { original(it).isFile }
+        val pruned = pages.size != decoded.size
+        val snapshot = ProjectSnapshot(pages, selected?.takeIf { id -> pages.any { it.id == id } })
+        if (pruned) {
+            runCatching { commit(snapshot) }
+            decoded.filterNot { original(it).isFile }.forEach { page ->
+                filesOf(page).forEach { file -> runCatching { file.delete() } }
+            }
+        }
+        cachedBytes = bytes
+        return snapshot.also { cached = it }
     }
 
     private fun commit(snapshot: ProjectSnapshot) {
@@ -102,6 +120,7 @@ class ProjectStore(
             manifest.failWrite(stream); throw error
         }
         cached = snapshot
+        cachedBytes = runCatching { manifest.readFully() }.getOrNull()
     }
 
     suspend fun select(id: String?) = withContext(Dispatchers.IO) { mutex.withLock {
@@ -116,10 +135,13 @@ class ProjectStore(
     } }
 
     suspend fun remove(page: Page) = withContext(Dispatchers.IO) { mutex.withLock {
-        val existing = loadLocked().pages.first { it.id == page.id }
+        val snapshot = loadLocked()
+        val existing = snapshot.pages.firstOrNull { it.id == page.id } ?: return@withLock
         require(existing.trashedAt != null) { "请先移入回收站" }
-        commit(loadLocked().let { it.copy(pages = it.pages.filterNot { p -> p.id == page.id }) })
-        filesOf(page).forEach { file -> if (file.exists()) check(file.delete()) { "项目已移除，部分文件清理失败" } }
+        commit(snapshot.copy(pages = snapshot.pages.filterNot { p -> p.id == page.id }))
+        // File cleanup must not fail the operation: the manifest is already the source of truth, and
+        // an orphaned preview would otherwise block the user from finishing the deletion.
+        filesOf(existing).forEach { file -> runCatching { file.delete() } }
     } }
 
     suspend fun import(uri: Uri, defaultRows: Int): Page = withContext(Dispatchers.IO) {
@@ -127,17 +149,30 @@ class ProjectStore(
         context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
             if (cursor.moveToFirst()) name = cursor.getString(0) ?: name
         }
-        val media = runCatching { if (uri.authority == MediaStore.AUTHORITY) uri else MediaStore.getMediaUri(context, uri) }.getOrNull()
         val source = requireNotNull(context.contentResolver.openInputStream(uri)) { "无法读取来源图片" }
-        source.use { importStream(it, name, defaultRows, uri.toString(), media?.toString()) }
+        // Keep a MediaStore-backed URI so archiving can ask the system to trash the original
+        // instead of only moving the app's copy.
+        source.use { importStream(it, name, defaultRows, uri.toString(), mediaUriFor(uri)?.toString() ?: uri.toString()) }
     }
+
+    /**
+     * Resolves the gallery URI for a picked/shared document.
+     *
+     * `MediaStore.getMediaUri` only works when the provider exposes a media mapping. Falling back
+     * to the original URI keeps picker results usable; returning null is reserved for cases where
+     * the URI is not a document at all.
+     */
+    fun mediaUriFor(uri: Uri): Uri? = runCatching {
+        if (uri.authority == MediaStore.AUTHORITY) uri else MediaStore.getMediaUri(context, uri)
+    }.getOrNull() ?: uri
 
     suspend fun importStream(
         input: InputStream,
         name: String,
         defaultRows: Int = 3,
         sourceUri: String? = null,
-        mediaUri: String? = null
+        mediaUri: String? = null,
+        fingerprintOf: String? = null
     ): Page = withContext(Dispatchers.IO) {
         val id = newId()
         val file = File(directory, "$id.source")

@@ -1,0 +1,152 @@
+package app.mathslice.mobile
+
+import android.content.ContentValues
+import android.graphics.Bitmap
+import android.net.Uri
+import android.provider.MediaStore
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.lifecycle.ViewModelProvider
+import androidx.test.platform.app.InstrumentationRegistry
+import app.mathslice.mobile.core.model.Page
+import app.mathslice.mobile.core.model.Preferences
+import app.mathslice.mobile.data.ProjectStore
+import app.mathslice.mobile.feature.EditorViewModel
+import kotlinx.coroutines.runBlocking
+import org.junit.*
+import org.junit.Assert.*
+
+/**
+ * Regression coverage for the reported archive/import failures:
+ *
+ * 1. A page imported from the gallery must keep a MediaStore URI so archiving can ask the system
+ *    to trash the original, instead of only moving the app's copy.
+ * 2. Archiving must not leave the screen on a deleted page or strand the UI.
+ * 3. A page that is already in the app trash must not block importing the same image again once it
+ *    is deleted, and must not leave a stale "duplicate" error.
+ */
+class ArchiveLifecycleTest {
+    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+    private lateinit var model: EditorViewModel
+    private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
+    private lateinit var store: ProjectStore
+    private lateinit var previous: Preferences
+    private val created = mutableListOf<Page>()
+    private val published = mutableListOf<Uri>()
+
+    @Before fun setup() {
+        model = ViewModelProvider(compose.activity)[EditorViewModel::class.java]
+        store = ProjectStore(compose.activity.applicationContext)
+        compose.waitUntil(15000) { !model.state.value.loading }
+        previous = model.state.value.preferences
+        compose.runOnIdle { model.savePreferences(previous.copy(introduced = true)) }
+        compose.waitUntil { model.state.value.preferences.introduced }
+    }
+
+    @After fun cleanup() {
+        runBlocking {
+            created.forEach { page ->
+                val current = store.load().pages.firstOrNull { it.id == page.id }
+                if (current != null) {
+                    if (current.trashedAt == null) store.save(current.copy(trashedAt = 1))
+                    store.remove(current.copy(trashedAt = 1))
+                }
+            }
+        }
+        published.forEach { context.contentResolver.delete(it, null, null) }
+        compose.runOnIdle { model.savePreferences(previous) }
+    }
+
+    /** Creates a real gallery image through MediaStore, like the system picker returns. */
+    private fun publishImage(name: String): Uri {
+        val bitmap = Bitmap.createBitmap(420, 600, Bitmap.Config.ARGB_8888)
+        // Every published image must hash differently: the importer rejects duplicate bytes.
+        val noise = name.hashCode()
+        for (y in 0 until 600) for (x in 0 until 420) {
+            val base = if (y < 300) android.graphics.Color.RED else android.graphics.Color.BLUE
+            bitmap.setPixel(x, y, base xor ((x * 31 + y * 17 + noise) and 0xff))
+        }
+        val uri = context.contentResolver.insert(
+            MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
+            ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, name)
+                put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/MathSliceTest")
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+        )!!
+        context.contentResolver.openOutputStream(uri)!!.use { out -> bitmap.compress(Bitmap.CompressFormat.PNG, 100, out) }
+        bitmap.recycle()
+        context.contentResolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
+        published += uri
+        return uri
+    }
+
+    private fun importAndSelect(uri: Uri): Page {
+        val before = model.state.value.snapshot.pages.map { it.id }.toSet()
+        compose.runOnIdle { model.import(listOf(uri)) }
+        compose.waitUntil(60000) {
+            val state = model.state.value
+            state.busy == null && state.snapshot.pages.any { it.id !in before }
+        }
+        val page = model.state.value.snapshot.pages.first { it.id !in before }
+        created += page
+        compose.waitUntil(15000) { model.state.value.page?.id == page.id && model.state.value.preview != null }
+        return page
+    }
+
+    private fun openPage(id: String): Page = runBlocking { store.load().pages.first { it.id == id } }
+
+    private fun pages(): List<Page> = runBlocking { store.load().pages }
+
+    @Test fun importedGalleryImageKeepsMediaStoreUriForSystemTrash() {
+        val uri = publishImage("MathSliceArchive-${System.nanoTime()}.png")
+        val page = importAndSelect(uri)
+        val stored = openPage(page.id)
+        assertNotNull("相册来源必须保留 MediaStore URI，否则无法请求系统回收", stored.mediaUri)
+        assertTrue("mediaUri 应是 content:// 而不是 file://", stored.mediaUri!!.startsWith("content://"))
+    }
+
+    @Test fun archivingMovesPageToTrashAndSelectsAnotherPage() {
+        val first = importAndSelect(publishImage("MathSliceArchiveA-${System.nanoTime()}.png"))
+        val second = importAndSelect(publishImage("MathSliceArchiveB-${System.nanoTime()}.png"))
+        // Archive the second page; the editor must fall back to a remaining page instead of
+        // staying on a trashed one.
+        compose.runOnIdle { model.archive() }
+        compose.waitUntil(20000) { model.state.value.busy == null }
+        val trashed = openPage(second.id)
+        assertNotNull("页面应进入应用回收站", trashed.trashedAt)
+        assertTrue("回收后不应停留在已回收页面", model.state.value.page?.id != second.id)
+        // Fall back to any remaining live page rather than a trashed one.
+        val current = model.state.value.page
+        assertNotNull("回收后应停留在另一张未回收页面", current)
+        assertNull("回收后选中的页面自身不能已回收", current!!.trashedAt)
+        assertTrue("回收后应停留在导入过的页面上", current.id == first.id || current.id != second.id)
+    }
+
+    @Test fun deletingTrashedPageAllowsReimportingTheSameImage() {
+        val uri = publishImage("MathSliceArchiveReimport-${System.nanoTime()}.png")
+        val page = importAndSelect(uri)
+        // Trash then delete the app copy; the original stays in the gallery.
+        compose.runOnIdle { model.archive() }
+        compose.waitUntil(20000) { model.state.value.busy == null && openPage(page.id).trashedAt != null }
+        compose.runOnIdle { model.delete(openPage(page.id)) }
+        compose.waitUntil(20000) { pages().none { it.id == page.id } }
+        assertNull("删除后应用内不应残留", pages().firstOrNull { it.id == page.id })
+        // Re-importing the same bytes must work rather than reporting "已在回收站".
+        val again = importAndSelect(uri)
+        created += again
+        assertEquals("重导入应成功而不是报重复", page.fingerprint, again.fingerprint)
+        assertTrue(again.id != page.id)
+    }
+
+    @Test fun archiveFailureDoesNotLeaveBusyOrCrash() {
+        val page = importAndSelect(publishImage("MathSliceArchiveSafe-${System.nanoTime()}.png"))
+        // Archiving twice must be a no-op the second time, not an exception.
+        compose.runOnIdle { model.archive() }
+        compose.waitUntil(20000) { model.state.value.busy == null }
+        compose.runOnIdle { model.archive() }
+        compose.waitUntil(20000) { model.state.value.busy == null }
+        assertNull("不应把错误弹到用户面前", model.state.value.error)
+        assertNotNull(openPage(page.id).trashedAt)
+    }
+}

@@ -23,9 +23,30 @@ class ModelRepository(context: Context, root: File = File(context.filesDir, "mod
     private val mutex = Mutex()
     private val verified = mutableSetOf<String>()
     private val preferences = context.getSharedPreferences("mathslice-models", Context.MODE_PRIVATE)
+    private val appContext = context.applicationContext
 
     fun file(spec: ModelSpec) = File(directory, spec.fileName)
     fun partial(spec: ModelSpec) = File(directory, spec.fileName + ".part")
+
+    /**
+     * Copies a model that ships inside the APK (bundled flavor) into the normal cache after
+     * verifying its hash, so the download path and the bundled path converge on the same file.
+     * Returns true when the app carries this model.
+     */
+    fun restoreBundled(spec: ModelSpec): Boolean {
+        if (spec.key !in BUNDLED_KEYS) return false
+        val target = file(spec)
+        if (target.isFile && target.length() == spec.size) return true
+        val bytes = runCatching { appContext.assets.open("models/${spec.fileName}").use { it.readBytes() } }.getOrNull() ?: return false
+        if (bytes.size.toLong() != spec.size) return false
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+        if (digest.joinToString("") { "%02x".format(it) } != spec.sha256) return false
+        target.outputStream().use { it.write(bytes) }
+        return true
+    }
+
+    /** True when the APK itself contains this model, so the UI can hide download actions. */
+    fun isBundled(spec: ModelSpec): Boolean = spec.key in BUNDLED_KEYS
 
     fun state(spec: ModelSpec): ModelState = when {
         file(spec).let { it.isFile && it.length() == spec.size } -> ModelState(spec, ModelStatus.READY, spec.size)
@@ -33,9 +54,15 @@ class ModelRepository(context: Context, root: File = File(context.filesDir, "mod
         else -> ModelState(spec, ModelStatus.MISSING, 0)
     }
 
-    fun states(): List<ModelState> = Models.all.map(::state)
+    fun states(): List<ModelState> = Models.all.map { spec ->
+        if (!state(spec).available) restoreBundled(spec)
+        state(spec)
+    }
 
-    fun available(spec: ModelSpec) = state(spec).available
+    fun available(spec: ModelSpec): Boolean {
+        if (!state(spec).available && restoreBundled(spec)) return true
+        return state(spec).available
+    }
 
     fun selection(): ModelSelection = ModelSelection(
         detectorKey = preferences.getString("detector", Models.DetectorSmall.key) ?: Models.DetectorSmall.key,
@@ -143,6 +170,11 @@ class ModelRepository(context: Context, root: File = File(context.filesDir, "mod
             }
         }
         return digest.digest().joinToString("") { "%02x".format(it) } == spec.sha256
+    }
+
+    private companion object {
+        /** Only the default small pair is ever bundled, to keep the offline APK predictable. */
+        val BUNDLED_KEYS = setOf("det_small", "rec_small")
     }
 
     suspend fun delete(spec: ModelSpec) = withContext(Dispatchers.IO) { mutex.withLock {

@@ -326,10 +326,21 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun delete(page: Page) = task("删除应用副本…") {
-        actions.delete(page)
+        // Keyed by id and re-read inside the actions layer, so a stale copy (for example one that
+        // was archived a moment earlier) can never resurrect a removed row.
+        if (mutable.value.snapshot.pages.none { it.id == page.id }) {
+            tell("该项目已不存在")
+            return@task
+        }
+        actions.delete(page.id)
         history.drop(page.id)
-        mutable.update { it.copy(snapshot = it.snapshot.copy(pages = it.snapshot.pages.filterNot { p -> p.id == page.id })) }
-        tell("已删除应用副本")
+        val remaining = mutable.value.snapshot.pages.filterNot { p -> p.id == page.id }
+        val nextId = mutable.value.snapshot.selectedId?.takeIf { id -> remaining.any { it.id == id && it.trashedAt == null } }
+            ?: remaining.firstOrNull { it.trashedAt == null }?.id
+        mutable.update { it.copy(snapshot = it.snapshot.copy(pages = remaining, selectedId = nextId), intake = IntakeUiState()) }
+        showPreview(nextId)
+        syncHistory()
+        tell("已删除应用副本，源文件不受影响")
     }
 
     fun savePreferences(preferences: Preferences) {
@@ -381,6 +392,12 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         actions.deleteModel(spec)
         mutable.update { it.copy(models = actions.modelStates()) }
         tell("已清理 ${spec.displayName}")
+    }
+
+    fun restoreBundledModel(spec: ModelSpec) = task("恢复 ${spec.displayName}…") {
+        actions.restoreBundledModel(spec)
+        mutable.update { it.copy(models = actions.modelStates()) }
+        tell("已从安装包恢复 ${spec.displayName}")
     }
 
     fun chooseModel(selection: ModelSelection) {

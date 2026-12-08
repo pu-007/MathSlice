@@ -10,3 +10,5 @@ android/**/build/
 __pycache__/
 releases/*.apk
 *.onnx
+tests/models/
+android/app/src/bundled/assets/models/*.onnx

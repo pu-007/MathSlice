@@ -84,10 +84,22 @@ class IntakeStager(
     suspend fun commit(staged: StagedSource, defaultRows: Int, progress: (Int, Int) -> Unit): ImportOutcome = withContext(Dispatchers.IO) {
         val imported = mutableListOf<Page>()
         val failures = mutableListOf<String>()
+        val info = staged.info
         staged.pages.forEachIndexed { index, page ->
             progress(index + 1, staged.pages.size)
             runCatching {
-                store.importStream(ByteArrayInputStream(page.bytes), page.name, defaultRows)
+                // Only a single-image source maps one-to-one onto a gallery item. A PDF (or a page
+                // rendered from one) has no MediaStore entry of its own, so it must not inherit the
+                // PDF's URI: trashing it would delete the whole document instead of one page.
+                val directImage = info.kind == IntakeKind.IMAGE && staged.pages.size == 1
+                val media = if (directImage) store.mediaUriFor(info.uri) else null
+                store.importStream(
+                    ByteArrayInputStream(page.bytes),
+                    page.name,
+                    defaultRows,
+                    sourceUri = info.uri.toString(),
+                    mediaUri = media?.toString()
+                )
             }.onSuccess { imported += it }
                 .onFailure { failures += "${page.name}：${it.message ?: "导入失败"}" }
         }

@@ -39,7 +39,6 @@ fun EditorSheet(
             Text(sheet.title, style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.height(12.dp))
             when (sheet) {
-                Sheet.TOOLS -> ToolsSheet(model, state, session, close, openSheet)
                 Sheet.REGIONS -> RegionsSheet(model, state, close)
                 Sheet.TRASH -> TrashSheet(model, state, close)
                 Sheet.MODELS -> ModelsSheet(model, state, close)
@@ -48,67 +47,6 @@ fun EditorSheet(
             Spacer(Modifier.height(24.dp))
         }
     }
-}
-
-@Composable
-private fun ToolsSheet(model: EditorViewModel, state: EditorUiState, session: EditorSession, close: () -> Unit, openSheet: (Sheet) -> Unit) {
-    val page = state.page ?: return
-    var selectedCut by remember { mutableStateOf<String?>(null) }
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        FilterChip(selected = page.edit.mode == EditMode.GRID, onClick = { session.tool = CanvasTool.EDIT; model.setMode(EditMode.GRID) }, enabled = state.enabled, label = { Text("切线模式") })
-        FilterChip(selected = page.edit.mode == EditMode.BOXES, onClick = { session.tool = CanvasTool.EDIT; model.setMode(EditMode.BOXES) }, enabled = state.enabled, label = { Text("框选模式") })
-    }
-    Text("旋转整页", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(
-            onClick = { model.rotate(clockwise = false) },
-            enabled = state.enabled,
-            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("rotateLeft")
-        ) { Text("左转 90°") }
-        OutlinedButton(
-            onClick = { model.rotate(clockwise = true) },
-            enabled = state.enabled,
-            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("rotateRight")
-        ) { Text("右转 90°") }
-    }
-    Text(
-        "旋转可撤销，导出时按旋转后的方向裁切；原图文件不变。",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
-    if (page.edit.mode == EditMode.GRID) {
-        Action("手动加列", state.enabled) { model.addCut(false) }
-        Action("自动横线建议", state.enabled) { close(); model.detectRows() }
-        Action("快速裁边", state.enabled) { session.startCrop(page.edit.crop); close() }
-        Action("恢复整页边界", state.enabled) { model.applyCrop(Bounds()) }
-        Action("复制上一张切线", state.enabled && state.pageIndex > 0) { model.copyPrevious() }
-        val cuts = page.edit.rows.map { it to true } + page.edit.cols.map { it to false }
-        if (cuts.isNotEmpty()) {
-            Text("微调切线（按原图像素）", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 16.dp))
-            cuts.forEach { (cut, horizontal) ->
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected = selectedCut == cut.id, onClick = { selectedCut = cut.id })
-                    Text(
-                        "${if (horizontal) "横" else "竖"}线 ${(cut.position * 1000).toInt() / 10f}%",
-                        Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium
-                    )
-                    TextButton(onClick = { model.moveCut(cut.id, horizontal, -1) }, enabled = state.enabled) { Text("−1") }
-                    TextButton(onClick = { model.moveCut(cut.id, horizontal, 1) }, enabled = state.enabled) { Text("+1") }
-                    TextButton(onClick = { model.deleteCut(cut.id); selectedCut = null }, enabled = state.enabled) { Text("删") }
-                }
-            }
-        }
-    } else {
-        Action("画新框", state.enabled && page.edit.boxes.size < Geometry.MAX_BOXES) { session.tool = CanvasTool.DRAW_BOX; close() }
-        Text("最多 ${Geometry.MAX_BOXES} 个框，可重叠，分别导出。", style = MaterialTheme.typography.bodySmall)
-        page.edit.boxes.forEachIndexed { index, box ->
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("框 ${index + 1}", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                TextButton(onClick = { model.deleteBox(box.id) }, enabled = state.enabled) { Text("删除") }
-            }
-        }
-    }
-    Action("区域与导出记录", state.enabled) { openSheet(Sheet.REGIONS) }
 }
 
 @Composable
@@ -190,8 +128,11 @@ private fun ModelRow(model: EditorViewModel, state: EditorUiState, spec: ModelSp
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        when (status) {
-            ModelStatus.READY -> TextButton(onClick = { model.deleteModel(spec) }, enabled = state.enabled) { Text("清理") }
+        when {
+            status == ModelStatus.READY -> TextButton(onClick = { model.deleteModel(spec) }, enabled = state.enabled) { Text("清理") }
+            // The offline flavor carries this model inside the APK and restores it on first use.
+            app.mathslice.mobile.BuildConfig.BUNDLED_MODELS && spec.tier == app.mathslice.mobile.data.model.ModelSpec.Tier.SMALL ->
+                TextButton(onClick = { model.restoreBundledModel(spec) }, enabled = state.enabled) { Text("从安装包恢复") }
             else -> TextButton(onClick = { model.downloadModel(spec) }, enabled = state.enabled) { Text("下载") }
         }
     }

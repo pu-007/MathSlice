@@ -15,7 +15,9 @@ android {
         versionCode 500
         versionName "0.5.0"
         ndk {
-            abiFilters.addAll((project.findProperty('mathsliceAbi') ?: 'arm64-v8a,x86_64').split(',') as List)
+            // Phones only by default. The emulator ABI is opt-in:
+            //   ./gradlew assembleDebug -PmathsliceAbi=x86_64
+            abiFilters.addAll((project.findProperty('mathsliceAbi') ?: 'arm64-v8a').split(',') as List)
         }
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
@@ -36,6 +38,11 @@ android {
             assets.srcDirs = ['src/main/assets']
         }
         androidTest.assets.srcDirs += ['../../examples', '../../tests/fixtures']
+        // The bundled flavor ships the two small models; the download flavor has an empty dir so
+        // no model ever leaks into the default APK.
+        bundled {
+            assets.srcDirs = ['src/bundled/assets']
+        }
     }
     buildTypes {
         release {
@@ -44,6 +51,20 @@ android {
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
+    flavorDimensions += 'models'
+    productFlavors {
+        // Default: models are downloaded and verified on first use, APK stays small.
+        register('download') {
+            dimension = 'models'
+            buildConfigField 'boolean', 'BUNDLED_MODELS', 'false'
+        }
+        // Offline build: the two small models ship in assets and are copied out on first run.
+        register('bundled') {
+            dimension = 'models'
+            buildConfigField 'boolean', 'BUNDLED_MODELS', 'true'
+        }
+    }
+
 }
 
 dependencies {
@@ -55,7 +76,9 @@ dependencies {
     implementation 'androidx.lifecycle:lifecycle-viewmodel-compose:2.10.0'
     implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.10.0'
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0'
-    implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.32.0'
+    // Mobile build of ONNX Runtime: same Java API, ~4 MB per ABI instead of ~40 MB.
+    // Pinned because the mobile artifact was frozen after 1.18.0.
+    implementation 'com.microsoft.onnxruntime:onnxruntime-mobile:1.18.0'
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"

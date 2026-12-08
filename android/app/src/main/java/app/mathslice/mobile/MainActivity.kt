@@ -32,6 +32,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var model: EditorViewModel
     private var trashPending: Pair<String, Boolean>? = null
     private var pendingShare: List<Uri>? = null
+    private var pendingTrashAfterManage: Pair<String, Boolean>? = null
 
     private val images = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) importDocuments(uris)
@@ -39,7 +40,19 @@ class MainActivity : ComponentActivity() {
     private val backup = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { it?.let(model::backup) }
     private val restore = registerForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(model::restoreBackup) }
     private val manage = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        model.tell(if (MediaStore.canManageMedia(this)) "已允许媒体管理" else "未获媒体管理授权，系统来源照片保留")
+        val deferred = pendingTrashAfterManage
+        pendingTrashAfterManage = null
+        if (!MediaStore.canManageMedia(this)) {
+            model.tell("未获媒体管理授权，系统来源照片保留，应用回收站仍可恢复")
+            return@registerForActivityResult
+        }
+        if (deferred != null) {
+            val page = model.state.value.snapshot.pages.firstOrNull { it.id == deferred.first }
+            if (page != null && page.mediaUri != null) launchTrash(page, Uri.parse(page.mediaUri), deferred.second)
+            else model.tell("来源照片已不在队列，系统相册未改动")
+        } else {
+            model.tell("已允许媒体管理")
+        }
     }
     private val photos = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
         if (granted.values.any { it }) openManage() else model.tell("未获照片读取授权，仍可通过系统选择器导入图片")
@@ -59,6 +72,8 @@ class MainActivity : ComponentActivity() {
                     }
                 }.getOrNull()
             }
+            // `actual` is null when the provider does not expose IS_TRASHED. Only claim the system
+            // changed the photo when the dialog was confirmed and the provider agrees (or is silent).
             val changed = confirmed && (actual == null || actual == pending.second)
             model.sourceTrashResult(
                 pending.first, pending.second, changed,
@@ -144,18 +159,47 @@ class MainActivity : ComponentActivity() {
 
     private fun requestTrash(page: Page, wanted: Boolean, allowPrompt: Boolean) {
         val uri = page.mediaUri?.let(Uri::parse)
-        if (uri == null || (!allowPrompt && !MediaStore.canManageMedia(this))) {
-            model.tell("来源照片保留，应用回收站可恢复完整编辑"); return
+        if (uri == null) {
+            model.tell("来源照片未关联相册，仅移入应用回收站")
+            return
         }
-        if (trashPending != null) { model.tell("已有系统回收请求，来源照片保留"); return }
+        // Restoring a previously trashed source needs no extra consent; trashing a new one does.
+        if (wanted && allowPrompt && !MediaStore.canManageMedia(this) && Build.VERSION.SDK_INT < 36) {
+            // Requesting media management is the only way to trash someone else's photo on older
+            // releases; Android 16+ shows the system dialog without the special access.
+            requestManageThenRetry(page, wanted)
+            return
+        }
+        if (trashPending != null) {
+            model.tell("已有系统回收请求，本次来源照片保留")
+            return
+        }
+        launchTrash(page, uri, wanted)
+    }
+
+    private fun launchTrash(page: Page, uri: Uri, wanted: Boolean) {
         runCatching {
             val request = MediaStore.createTrashRequest(contentResolver, listOf(uri), wanted)
             trashPending = page.id to wanted
             trash.launch(IntentSenderRequest.Builder(request.intentSender).build())
         }.onFailure {
             trashPending = null
-            model.tell("系统来源无法回收，应用副本已保留：${it.message}")
+            model.tell(
+                if (wanted) "系统无法回收来源照片（${it.message ?: "未授予权限"}），应用副本已保留"
+                else "系统来源照片无法恢复（${it.message ?: "未授予权限"}），编辑已恢复"
+            )
         }
+    }
+
+    /** Stores the pending request and asks for media management once, then retries. */
+    private fun requestManageThenRetry(page: Page, wanted: Boolean) {
+        pendingTrashAfterManage = page.id to wanted
+        if (MediaStore.canManageMedia(this)) {
+            pendingTrashAfterManage = null
+            launchTrash(page, Uri.parse(page.mediaUri), wanted)
+            return
+        }
+        requestManage()
     }
 
     private companion object {

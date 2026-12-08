@@ -2,7 +2,6 @@ package app.mathslice.mobile.ui
 
 /** Which bottom-sheet panel is open, if any. */
 enum class Sheet(val title: String) {
-    TOOLS("编辑工具"),
     REGIONS("区域与导出记录"),
     TRASH("应用回收站"),
     MODELS("离线模型"),

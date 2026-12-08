@@ -19,6 +19,8 @@ class EditorSession(pageId: String?, initialCrop: Bounds) {
     var tool by mutableStateOf(CanvasTool.EDIT)
     var selected by mutableStateOf<String?>(null)
     var cropDraft by mutableStateOf(initialCrop)
+    /** Crop value when the crop tool was entered, restored on cancel. */
+    var cropBefore by mutableStateOf(initialCrop)
     private var boundPage: String? = pageId
 
     /** Resets transient tool state when the page changes, keeping edits per page. */
@@ -31,6 +33,7 @@ class EditorSession(pageId: String?, initialCrop: Bounds) {
     }
 
     fun startCrop(crop: Bounds) {
+        cropBefore = crop
         cropDraft = crop
         tool = CanvasTool.CROP
     }
