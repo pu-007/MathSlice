@@ -1,0 +1,186 @@
+{
+  "detector": "d73e0058b7a8086bbd57f3d10b8bcd4ff95363f67e06e2762b5e814fe9c9410e",
+  "recognizer": "5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634",
+  "results": [
+    {
+      "name": "1.webp",
+      "detectedBoxes": 60,
+      "whitespaceRows": [
+        0.33403724,
+        0.6874302,
+        0.89366937
+      ],
+      "anchors": 3,
+      "anchorSamples": [
+        "4.",
+        "5.(1)",
+        "(2)"
+      ],
+      "recognisedSamples": [
+        "5-2",
+        "3",
+        "4.",
+        "S.C1)",
+        "(2)"
+      ],
+      "rows": [
+        0.33403724,
+        0.35871395,
+        0.6874302,
+        0.7070777,
+        0.7783828,
+        0.89366937
+      ],
+      "recognised": true,
+      "detectorTier": "small",
+      "recognizerTier": "small",
+      "elapsedMs": 408
+    },
+    {
+      "name": "2.webp",
+      "detectedBoxes": 130,
+      "whitespaceRows": [
+        0.23407096,
+        0.36344242,
+        0.6663195,
+        0.90197074
+      ],
+      "anchors": 3,
+      "anchorSamples": [
+        "5.",
+        "9.(2)",
+        "(3)"
+      ],
+      "recognisedSamples": [
+        "里",
+        "5.03",
+        "Ax",
+        "9",
+        "3",
+        "4",
+        "AB",
+        "t",
+        "示",
+        "9.(2",
+        "C3)",
+        "三",
+        "1"
+      ],
+      "rows": [
+        0.13469422,
+        0.23407096,
+        0.36344242,
+        0.50611866,
+        0.6706367,
+        0.90197074
+      ],
+      "recognised": true,
+      "detectorTier": "small",
+      "recognizerTier": "small",
+      "elapsedMs": 216
+    },
+    {
+      "name": "3.webp",
+      "detectedBoxes": 141,
+      "whitespaceRows": [
+        0.904626
+      ],
+      "anchors": 3,
+      "anchorSamples": [
+        "9(4)",
+        "9.(11)",
+        "9(12)"
+      ],
+      "recognisedSamples": [
+        "3",
+        "9c4)",
+        "4",
+        "由",
+        "-",
+        "9.(11)",
+        "lo",
+        "D",
+        "二",
+        "二",
+        "g(12)",
+        "二",
+        "x十",
+        "-1+",
+        "一",
+        "4",
+        "72",
+        "Ao",
+        "t",
+        "好",
+        "一",
+        "一"
+      ],
+      "rows": [
+        0.14042969,
+        0.32737187,
+        0.48499465,
+        0.904626
+      ],
+      "recognised": true,
+      "detectorTier": "small",
+      "recognizerTier": "small",
+      "elapsedMs": 262
+    },
+    {
+      "name": "4.webp",
+      "detectedBoxes": 90,
+      "whitespaceRows": [
+        0.89282995
+      ],
+      "anchors": 2,
+      "anchorSamples": [
+        "12.(1)",
+        "(2)"
+      ],
+      "recognisedSamples": [
+        "a",
+        "12.(1)",
+        "二",
+        "三",
+        "(2)",
+        "r",
+        "X>0",
+        "2è",
+        "二",
+        "x3",
+        "五",
+        "二",
+        "=",
+        "二",
+        "2",
+        "二",
+        "由表"
+      ],
+      "rows": [
+        0.1344994,
+        0.2886859,
+        0.89282995
+      ],
+      "recognised": true,
+      "detectorTier": "small",
+      "recognizerTier": "small",
+      "elapsedMs": 226
+    },
+    {
+      "name": "5.webp",
+      "detectedBoxes": 18,
+      "whitespaceRows": [],
+      "anchors": 0,
+      "anchorSamples": [],
+      "recognisedSamples": [
+        "A",
+        "x=1，"
+      ],
+      "rows": [],
+      "recognised": true,
+      "detectorTier": "small",
+      "recognizerTier": "small",
+      "elapsedMs": 221
+    }
+  ]
+}

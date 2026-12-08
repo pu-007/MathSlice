@@ -1,0 +1,1005 @@
+{
+  "device": "emulator-5554",
+  "label": "current",
+  "cases": [
+    {
+      "source": [
+        2000,
+        3000
+      ],
+      "sourceBytes": 3054134,
+      "totalSeconds": 28.14,
+      "secondsPerImage": 7.035,
+      "stages": [
+        {
+          "method": "canvas.toBlob",
+          "ms": 13151.100000000093,
+          "bytes": 2079744
+        },
+        {
+          "method": "begin",
+          "ms": 17.300000000279397
+        },
+        {
+          "method": "append",
+          "ms": 22.600000000093132
+        },
+        {
+          "method": "append",
+          "ms": 36.3000000002794
+        },
+        {
+          "method": "append",
+          "ms": 24.200000000186265
+        },
+        {
+          "method": "append",
+          "ms": 25.600000000093132
+        },
+        {
+          "method": "append",
+          "ms": 28.399999999906868
+        },
+        {
+          "method": "append",
+          "ms": 29.799999999813735
+        },
+        {
+          "method": "append",
+          "ms": 30.100000000093132
+        },
+        {
+          "method": "append",
+          "ms": 30.200000000186265
+        },
+        {
+          "method": "append",
+          "ms": 18.199999999720603
+        },
+        {
+          "method": "append",
+          "ms": 27
+        },
+        {
+          "method": "append",
+          "ms": 22.799999999813735
+        },
+        {
+          "method": "finish",
+          "ms": 87.70000000018626
+        },
+        {
+          "method": "canvas.toBlob",
+          "ms": 4108.699999999721,
+          "bytes": 2083840
+        },
+        {
+          "method": "begin",
+          "ms": 15.700000000186265
+        },
+        {
+          "method": "append",
+          "ms": 33.90000000037253
+        },
+        {
+          "method": "append",
+          "ms": 37.39999999990687
+        },
+        {
+          "method": "append",
+          "ms": 23.799999999813735
+        },
+        {
+          "method": "append",
+          "ms": 21
+        },
+        {
+          "method": "append",
+          "ms": 20.100000000093132
+        },
+        {
+          "method": "append",
+          "ms": 33.10000000009313
+        },
+        {
+          "method": "append",
+          "ms": 15.799999999813735
+        },
+        {
+          "method": "append",
+          "ms": 44.799999999813735
+        },
+        {
+          "method": "append",
+          "ms": 24.800000000279397
+        },
+        {
+          "method": "append",
+          "ms": 16.199999999720603
+        },
+        {
+          "method": "append",
+          "ms": 22.100000000093132
+        },
+        {
+          "method": "finish",
+          "ms": 78.39999999990687
+        },
+        {
+          "method": "canvas.toBlob",
+          "ms": 4095.6999999997206,
+          "bytes": 2075026
+        },
+        {
+          "method": "begin",
+          "ms": 17.5
+        },
+        {
+          "method": "append",
+          "ms": 23.5
+        },
+        {
+          "method": "append",
+          "ms": 23.700000000186265
+        },
+        {
+          "method": "append",
+          "ms": 30.300000000279397
+        },
+        {
+          "method": "append",
+          "ms": 31.5
+        },
+        {
+          "method": "append",
+          "ms": 28.100000000093132
+        },
+        {
+          "method": "append",
+          "ms": 29.600000000093132
+        },
+        {
+          "method": "append",
+          "ms": 21.199999999720603
+        },
+        {
+          "method": "append",
+          "ms": 34.200000000186265
+        },
+        {
+          "method": "append",
+          "ms": 20.700000000186265
+        },
+        {
+          "method": "append",
+          "ms": 20.90000000037253
+        },
+        {
+          "method": "append",
+          "ms": 16
+        },
+        {
+          "method": "finish",
+          "ms": 91.39999999990687
+        },
+        {
+          "method": "canvas.toBlob",
+          "ms": 4095.399999999907,
+          "bytes": 2074954
+        },
+        {
+          "method": "begin",
+          "ms": 9.799999999813735
+        },
+        {
+          "method": "append",
+          "ms": 29.299999999813735
+        },
+        {
+          "method": "append",
+          "ms": 26.899999999906868
+        },
+        {
+          "method": "append",
+          "ms": 29.600000000093132
+        },
+        {
+          "method": "append",
+          "ms": 19.799999999813735
+        },
+        {
+          "method": "append",
+          "ms": 34.6999999997206
+        },
+        {
+          "method": "append",
+          "ms": 26.899999999906868
+        },
+        {
+          "method": "append",
+          "ms": 24.399999999906868
+        },
+        {
+          "method": "append",
+          "ms": 22.800000000279397
+        },
+        {
+          "method": "append",
+          "ms": 27.300000000279397
+        },
+        {
+          "method": "append",
+          "ms": 31.600000000093132
+        },
+        {
+          "method": "append",
+          "ms": 23.100000000093132
+        },
+        {
+          "method": "finish",
+          "ms": 84.10000000009313
+        },
+        {
+          "method": "notify",
+          "ms": 12.099999999627471
+        }
+      ]
+    },
+    {
+      "source": [
+        4000,
+        6000
+      ],
+      "sourceBytes": 11973635,
+      "totalSeconds": 24.823,
+      "secondsPerImage": 6.206,
+      "stages": [
+        {
+          "method": "canvas.toBlob",
+          "ms": 4560.9000000003725,
+          "bytes": 8289147
+        },
+        {
+          "method": "begin",
+          "ms": 14.399999999906868
+        },
+        {
+          "method": "append",
+          "ms": 25.5
+        },
+        {
+          "method": "append",
+          "ms": 20.299999999813735
+        },
+        {
+          "method": "append",
+          "ms": 32.39999999990687
+        },
+        {
+          "method": "append",
+          "ms": 26.100000000093132
+        },
+        {
+          "method": "append",
+          "ms": 20.300000000279397
+        },
+        {
+          "method": "append",
+          "ms": 29.399999999906868
+        },
+        {
+          "method": "append",
+          "ms": 19.100000000093132
+        },
+        {
+          "method": "append",
+          "ms": 20.90000000037253
+        },
+        {
+          "method": "append",
+          "ms": 26.300000000279397
+        },
+        {
+          "method": "append",
+          "ms": 22.300000000279397
+        },
+        {
+          "method": "append",
+          "ms": 21.5
+        },
+        {
+          "method": "append",
+          "ms": 36.200000000186265
+        },
+        {
+          "method": "append",
+          "ms": 25.5
+        },
+        {
+          "method": "append",
+          "ms": 20.200000000186265
+        },
+        {
+          "method": "append",
+          "ms": 25.100000000093132
+        },
+        {
+          "method": "append",
+          "ms": 23.899999999906868
+        },
+        {
+          "method": "append",
+          "ms": 21.199999999720603
+        },
+        {
+          "method": "append",
+          "ms": 14.800000000279397
+        },
+        {
+          "method": "append",
+          "ms": 30.200000000186265
+        },
+        {
+          "method": "append",
+          "ms": 23.100000000093132
+        },
+        {
+          "method": "append",
+          "ms": 35.299999999813735
+        },
+        {
+          "method": "append",
+          "ms": 27.299999999813735
+        },
+        {
+          "method": "append",
+          "ms": 29.899999999906868
+        },
+        {
+          "method": "append",
+          "ms": 28.899999999906868
+        },
+        {
+          "method": "append",
+          "ms": 23.200000000186265
+        },
+        {
+          "method": "append",
+          "ms": 22
+        },
+        {
+          "method": "append",
+          "ms": 24.5
+        },
+        {
+          "method": "append",
+          "ms": 22.399999999906868
+        },
+        {
+          "method": "append",
+          "ms": 24.600000000093132
+        },
+        {
+          "method": "append",
+          "ms": 21.199999999720603
+        },
+        {
+          "method": "append",
+          "ms": 20.100000000093132
+        },
+        {
+          "method": "append",
+          "ms": 30.199999999720603
+        },
+        {
+          "method": "append",
+          "ms": 19.59999999962747
+        },
+        {
+          "method": "append",
+          "ms": 20.299999999813735
+        },
+        {
+          "method": "append",
+          "ms": 19.699999999720603
+        },
+        {
+          "method": "append",
+          "ms": 21.600000000093132
+        },
+        {
+          "method": "append",
+          "ms": 27.200000000186265
+        },
+        {
+          "method": "append",
+          "ms": 19.899999999906868
+        },
+        {
+          "method": "append",
+          "ms": 26.5
+        },
+        {
+          "method": "append",
+          "ms": 32.39999999990687
+        },
+        {
+          "method": "append",
+          "ms": 31.399999999906868
+        },
+        {
+          "method": "append",
+          "ms": 17.300000000279397
+        },
+        {
+          "method": "append",
+          "ms": 12.5
+        },
+        {
+          "method": "finish",
+          "ms": 149.70000000018626
+        },
+        {
+          "method": "canvas.toBlob",
+          "ms": 4263.699999999721,
+          "bytes": 8278213
+        },
+        {
+          "method": "begin",
+          "ms": 39.299999999813735
+        },
+        {
+          "method": "append",
+          "ms": 22.399999999906868
+        },
+        {
+          "method": "append",
+          "ms": 25
+        },
+        {
+          "method": "append",
+          "ms": 26.5
+        },
+        {
+          "method": "append",
+          "ms": 24.699999999720603
+        },
+        {
+          "method": "append",
+          "ms": 25.700000000186265
+        },
+        {
+          "method": "append",
+          "ms": 24
+        },
+        {
+          "method": "append",
+          "ms": 24.799999999813735
+        },
+        {
+          "method": "append",
+          "ms": 23.600000000093132
+        },
+        {
+          "method": "append",
+          "ms": 23.399999999906868
+        },
+        {
+          "method": "append",
+          "ms": 29.399999999906868
+        },
+        {
+          "method": "append",
+          "ms": 20.899999999906868
+        },
+        {
+          "method": "append",
+          "ms": 29.700000000186265
+        },
+        {
+          "method": "append",
+          "ms": 23
+        },
+        {
+          "method": "append",
+          "ms": 21.399999999906868
+        },
+        {
+          "method": "append",
+          "ms": 25.700000000186265
+        },
+        {
+          "method": "append",
+          "ms": 25.200000000186265
+        },
+        {
+          "method": "append",
+          "ms": 28.600000000093132
+        },
+        {
+          "method": "append",
+          "ms": 25.600000000093132
+        },
+        {
+          "method": "append",
+          "ms": 21.899999999906868
+        },
+        {
+          "method": "append",
+          "ms": 22.59999999962747
+        },
+        {
+          "method": "append",
+          "ms": 16.40000000037253
+        },
+        {
+          "method": "append",
+          "ms": 19.5
+        },
+        {
+          "method": "append",
+          "ms": 23.799999999813735
+        },
+        {
+          "method": "append",
+          "ms": 21.699999999720603
+        },
+        {
+          "method": "append",
+          "ms": 20.299999999813735
+        },
+        {
+          "method": "append",
+          "ms": 22.200000000186265
+        },
+        {
+          "method": "append",
+          "ms": 18.600000000093132
+        },
+        {
+          "method": "append",
+          "ms": 24.399999999906868
+        },
+        {
+          "method": "append",
+          "ms": 19.200000000186265
+        },
+        {
+          "method": "append",
+          "ms": 33.200000000186265
+        },
+        {
+          "method": "append",
+          "ms": 30.399999999906868
+        },
+        {
+          "method": "append",
+          "ms": 32.1999999997206
+        },
+        {
+          "method": "append",
+          "ms": 24.600000000093132
+        },
+        {
+          "method": "append",
+          "ms": 21
+        },
+        {
+          "method": "append",
+          "ms": 18.899999999906868
+        },
+        {
+          "method": "append",
+          "ms": 20.700000000186265
+        },
+        {
+          "method": "append",
+          "ms": 25.5
+        },
+        {
+          "method": "append",
+          "ms": 23.200000000186265
+        },
+        {
+          "method": "append",
+          "ms": 9.399999999906868
+        },
+        {
+          "method": "append",
+          "ms": 34.5
+        },
+        {
+          "method": "append",
+          "ms": 25.100000000093132
+        },
+        {
+          "method": "append",
+          "ms": 27.5
+        },
+        {
+          "method": "append",
+          "ms": 10.100000000093132
+        },
+        {
+          "method": "finish",
+          "ms": 139.3000000002794
+        },
+        {
+          "method": "canvas.toBlob",
+          "ms": 4273,
+          "bytes": 8303971
+        },
+        {
+          "method": "begin",
+          "ms": 19.300000000279397
+        },
+        {
+          "method": "append",
+          "ms": 30.200000000186265
+        },
+        {
+          "method": "append",
+          "ms": 19.200000000186265
+        },
+        {
+          "method": "append",
+          "ms": 28.200000000186265
+        },
+        {
+          "method": "append",
+          "ms": 28.600000000093132
+        },
+        {
+          "method": "append",
+          "ms": 18.600000000093132
+        },
+        {
+          "method": "append",
+          "ms": 27.399999999906868
+        },
+        {
+          "method": "append",
+          "ms": 22.40000000037253
+        },
+        {
+          "method": "append",
+          "ms": 28.200000000186265
+        },
+        {
+          "method": "append",
+          "ms": 18
+        },
+        {
+          "method": "append",
+          "ms": 22.600000000093132
+        },
+        {
+          "method": "append",
+          "ms": 21.799999999813735
+        },
+        {
+          "method": "append",
+          "ms": 21.899999999906868
+        },
+        {
+          "method": "append",
+          "ms": 23
+        },
+        {
+          "method": "append",
+          "ms": 33.89999999990687
+        },
+        {
+          "method": "append",
+          "ms": 21.299999999813735
+        },
+        {
+          "method": "append",
+          "ms": 19.200000000186265
+        },
+        {
+          "method": "append",
+          "ms": 22.399999999906868
+        },
+        {
+          "method": "append",
+          "ms": 22.100000000093132
+        },
+        {
+          "method": "append",
+          "ms": 21.600000000093132
+        },
+        {
+          "method": "append",
+          "ms": 22
+        },
+        {
+          "method": "append",
+          "ms": 21.5
+        },
+        {
+          "method": "append",
+          "ms": 28.100000000093132
+        },
+        {
+          "method": "append",
+          "ms": 23.40000000037253
+        },
+        {
+          "method": "append",
+          "ms": 17.199999999720603
+        },
+        {
+          "method": "append",
+          "ms": 22.100000000093132
+        },
+        {
+          "method": "append",
+          "ms": 22.5
+        },
+        {
+          "method": "append",
+          "ms": 37.700000000186265
+        },
+        {
+          "method": "append",
+          "ms": 26.899999999906868
+        },
+        {
+          "method": "append",
+          "ms": 19.899999999906868
+        },
+        {
+          "method": "append",
+          "ms": 21.700000000186265
+        },
+        {
+          "method": "append",
+          "ms": 22.899999999906868
+        },
+        {
+          "method": "append",
+          "ms": 23.300000000279397
+        },
+        {
+          "method": "append",
+          "ms": 20.899999999906868
+        },
+        {
+          "method": "append",
+          "ms": 21.700000000186265
+        },
+        {
+          "method": "append",
+          "ms": 17.799999999813735
+        },
+        {
+          "method": "append",
+          "ms": 16.799999999813735
+        },
+        {
+          "method": "append",
+          "ms": 23.200000000186265
+        },
+        {
+          "method": "append",
+          "ms": 32.5
+        },
+        {
+          "method": "append",
+          "ms": 19.800000000279397
+        },
+        {
+          "method": "append",
+          "ms": 22.699999999720603
+        },
+        {
+          "method": "append",
+          "ms": 30.600000000093132
+        },
+        {
+          "method": "append",
+          "ms": 20.200000000186265
+        },
+        {
+          "method": "append",
+          "ms": 15.899999999906868
+        },
+        {
+          "method": "finish",
+          "ms": 117.10000000009313
+        },
+        {
+          "method": "canvas.toBlob",
+          "ms": 4259.0999999996275,
+          "bytes": 8272744
+        },
+        {
+          "method": "begin",
+          "ms": 17
+        },
+        {
+          "method": "append",
+          "ms": 18.700000000186265
+        },
+        {
+          "method": "append",
+          "ms": 28.800000000279397
+        },
+        {
+          "method": "append",
+          "ms": 26.899999999906868
+        },
+        {
+          "method": "append",
+          "ms": 20.700000000186265
+        },
+        {
+          "method": "append",
+          "ms": 26.199999999720603
+        },
+        {
+          "method": "append",
+          "ms": 26.5
+        },
+        {
+          "method": "append",
+          "ms": 27.40000000037253
+        },
+        {
+          "method": "append",
+          "ms": 24.100000000093132
+        },
+        {
+          "method": "append",
+          "ms": 30.399999999906868
+        },
+        {
+          "method": "append",
+          "ms": 27.09999999962747
+        },
+        {
+          "method": "append",
+          "ms": 25.299999999813735
+        },
+        {
+          "method": "append",
+          "ms": 21.40000000037253
+        },
+        {
+          "method": "append",
+          "ms": 29.5
+        },
+        {
+          "method": "append",
+          "ms": 35
+        },
+        {
+          "method": "append",
+          "ms": 24.5
+        },
+        {
+          "method": "append",
+          "ms": 20.300000000279397
+        },
+        {
+          "method": "append",
+          "ms": 20.799999999813735
+        },
+        {
+          "method": "append",
+          "ms": 23.699999999720603
+        },
+        {
+          "method": "append",
+          "ms": 25.199999999720603
+        },
+        {
+          "method": "append",
+          "ms": 25.399999999906868
+        },
+        {
+          "method": "append",
+          "ms": 26.799999999813735
+        },
+        {
+          "method": "append",
+          "ms": 27
+        },
+        {
+          "method": "append",
+          "ms": 19.399999999906868
+        },
+        {
+          "method": "append",
+          "ms": 35.39999999990687
+        },
+        {
+          "method": "append",
+          "ms": 31.899999999906868
+        },
+        {
+          "method": "append",
+          "ms": 22
+        },
+        {
+          "method": "append",
+          "ms": 27.5
+        },
+        {
+          "method": "append",
+          "ms": 32.39999999990687
+        },
+        {
+          "method": "append",
+          "ms": 23.5
+        },
+        {
+          "method": "append",
+          "ms": 22.399999999906868
+        },
+        {
+          "method": "append",
+          "ms": 21.100000000093132
+        },
+        {
+          "method": "append",
+          "ms": 23
+        },
+        {
+          "method": "append",
+          "ms": 19.399999999906868
+        },
+        {
+          "method": "append",
+          "ms": 21
+        },
+        {
+          "method": "append",
+          "ms": 23.5
+        },
+        {
+          "method": "append",
+          "ms": 21.199999999720603
+        },
+        {
+          "method": "append",
+          "ms": 20.699999999720603
+        },
+        {
+          "method": "append",
+          "ms": 27.699999999720603
+        },
+        {
+          "method": "append",
+          "ms": 27.100000000093132
+        },
+        {
+          "method": "append",
+          "ms": 25.299999999813735
+        },
+        {
+          "method": "append",
+          "ms": 24
+        },
+        {
+          "method": "append",
+          "ms": 29.700000000186265
+        },
+        {
+          "method": "append",
+          "ms": 15.099999999627471
+        },
+        {
+          "method": "finish",
+          "ms": 147.39999999990687
+        },
+        {
+          "method": "notify",
+          "ms": 11.299999999813735
+        }
+      ]
+    }
+  ],
+  "pageErrors": []
+}

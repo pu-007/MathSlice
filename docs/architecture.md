@@ -1,39 +1,46 @@
-# 架构与设计决策
+# 原生架构
 
-Android minSdk=31；单击忽略/恢复、长按导出、一键导出所有保留区域。UI 不提供网格预设，由排序的 Row/Col 全长切线计算矩形区域。Android 来源通过原生 OPEN_DOCUMENT 保留访问 URI，MANAGE_MEDIA 获准后系统回收免逐项确认，失败保留来源并回退应用副本回收。自动回收默认关闭。
+## 分层
 
-## 技术与模块
+| 层 | 目录 | 职责 |
+| --- | --- | --- |
+| core | `core/model`, `core/anchor` | 纯 Kotlin：几何、历史、序号解析、锚点规划、字符混淆修复。无 Android 依赖，可 JVM 单测 |
+| data | `data`, `data/model` | 原子清单、原图/预览/缩略图、备份恢复、模型下载与校验 |
+| feature | `feature` | `EditorActions` 承载用例与副作用，`EditorViewModel` 只做状态映射 |
+| ui | `ui` | Compose 渲染、画布手势、底部操作、面板；不直接访问存储或导出器 |
 
-Vite、严格 TypeScript、原生 DOM/CSS、Canvas 2D、Pointer Events。无应用后端，无 UI 框架。editor 负责纯网格计算、历史与手势；image 负责方向一致的解码、预览、裁切；queue 管理图片顺序；storage 负责 IndexedDB；export 负责命名与任务；settings 负责轻量配置；trash 负责恢复；ui 负责页面；platform 隔离 Web 与 Android 保存。
+依赖方向固定为 `ui → feature → data → core`，`core` 不反向依赖。`EditorSession` 保存每页的临时画布状态（当前工具、选中线、裁边草稿），因为把这些放进各自组件会导致工具栏与画布状态不一致。
 
-实际采用 Vite 8.4.2、TypeScript 7.0.2、Vitest 5.1.2、Capacitor 9.1.1、fflate 0.8.4，由 package-lock.json 固定。运行环境 Node 26.14.0、npm 12.2.3。npm 12 的安装脚本按实际依赖提示处理，不关闭全局保护。
+## 运行边界
 
-## 坐标与状态
+Android 主程序只有 Kotlin/Compose，不打包 HTML、JavaScript、Capacitor 或 WebView。旧源码在 `legacy/v0.1/`，不参与构建。APK 的 `assets/` 只有一份 OCR 字典。
 
-所有切线持久化为带稳定 ID 的归一化位置（0 < position < 1），数组排序且相邻线不能越过。最小间距同时考虑原图像素和归一化比例，不依赖屏幕方向。区域身份来自上下左右边界 ID，不使用会因插线而错位的行列索引。
+AGP 9.4.1、Kotlin/Compose 编译插件 2.4.0、Compose UI/Foundation 1.11.2、Material3 1.4.0、Activity 1.13.0、Lifecycle 2.10.0、Coroutines 1.9.0、ONNX Runtime Android 1.32.0。minSdk 31、compile/target 37、JDK 21、Gradle Wrapper 9.8.2。默认包只含 arm64-v8a 与 x86_64。
 
-像素边界统一计算为 round(position × dimension)，区域宽高由相邻边界相减得到。预览屏幕坐标先减去图片偏移并撤销视图缩放，再转换为归一化坐标。CSS 尺寸、Canvas backing store 和 DPR 分开处理。
+## 状态与几何
 
-每张图片记录 ID、原始名、方向校正后的原始宽高、原 Blob 引用、切线、无效区域、编辑修订号、创建时间、队列位置和处理状态。原图与元数据分开存储，拖动保存不重写 Blob。历史只存编辑元数据，有上限。
+`Page` 保存方向校正后的尺寸、SHA-256、修订号、回收状态、导出记录，以及导入时缓存的 `grayscale`（决定 PNG 用灰度还是彩色编码，避免导出时再扫全图）。`Edit` 同时保存切线、裁边、忽略集合、独立矩形与当前模式；切换模式不转换另一种模式。
 
-快速裁边把 `crop={left,top,right,bottom}` 放在 EditState 内，同样使用原图归一化坐标。区域边界使用 crop 作为外边，预览绘制原图保留部分，屏幕事件逆映射到原图。导出仍按原图计算，所以裁边、改窗口、切线拖动不会累积缩放损失；旧数据缺少 crop 时视为完整图片。列默认不生成，只提供手动添加。
+坐标是原图 [0,1]，像素边界用 round(position × dimension)，相邻区域共用边界。网格区域 ID 由四条边界 ID 组成；插线继承忽略，合并时只有全部面积已忽略才继续忽略。每方向最多 32 条切线、最多 64 个框，矩形允许重叠并分别导出。
 
-## 图像生命周期
+历史只存编辑元数据，每页最多 60 步。拖动用 Compose 局部草稿，松手提交一次；多指与取消事件丢弃草稿。显示缩放/平移不进入导出坐标。
 
-原 Blob 保持不变；预览长边限制为 2048px；原分辨率位图只在导出当前图片时解码。统一使用支持 EXIF 的解码路径，fallback 必须保持方向一致。不得把预览图用于最终导出。导入和导出任务串行，切图取消过期加载；位图 close、对象 URL revoke、临时 Canvas 释放。
+## 存储与恢复
 
-拖动通过 requestAnimationFrame 合并重绘，底图为缩小预览。4000×6000 单个 RGBA 缓冲约 91.6 MiB，预览缩小不代表原图解码无峰值。先测量再决定是否使用 OffscreenCanvas/Worker，超大图预检限制并明确提示。
+`files/native-projects/projects.json` 是 schema=1 的原子清单，用 `AtomicFile` 保证崩溃中写入可回退。原图、2048px 预览、192px 缩略图分开保存；编辑只重写清单。导入先复制、哈希、验证、生成预览，最后提交清单；任何失败清理本次临时文件。
 
-## 数据持久化
+所有读写经 Mutex 与 IO 调度。清单读取失败不重建、不清空。备份是 ZIP（`manifest.json` + `<id>.source`），恢复限制路径/条目数/解压体积，逐张校验 SHA-256，全部 staging 成功才提交；新项目用新 ID、剥离失效来源 URI、按内容去重。
 
-IndexedDB 保存原 Blob、缩略图、活动项目、回收站完整快照与必要结果。移入回收站与恢复使用跨 store 事务，保持原图引用和编辑数据；彻底删除才清理图像。每次完成编辑动作提交，切页等待保存，事务完成后报告已保存。写入失败保留内存状态并明确提示，禁止假成功。
+## 图像与导出
 
-localStorage 仅保存默认切线数及偏好，访问失败回退默认值并提示。数据库 schema 有版本和验证；尽量申请 navigator.storage.persist()，报告容量。浏览器清理网站数据、卸载应用会丢失项目。Android 保持固定 origin 和 applicationId，验收强制停止、重启、升级；若持久化达不到要求，存储接口可替换为应用私有文件与项目清单，不盲目引入 SQLite。
+ImageDecoder 处理 EXIF 方向；导入只生成有界预览。导出一次解码当前原图，逐区域逐行编码写入 MediaStore，输出永远是原始像素，不分配区域位图。
 
-## 平台导出
+MediaStore 用 `IS_PENDING=1` 和任务日志；写完且 `IS_PENDING=0` 才记为已保存。失败删除未完成 URI；启动恢复只清理仍 pending 的项。批量不经 Base64、不打包 ZIP。
 
-Web：PNG Blob + 下载链接；批量 ZIP 使用成熟的小型 fflate，避免自行实现不完整 ZIP 协议；ZIP 中 PNG 不再高压缩。下载被请求与实际落盘分开记录。
+PNG 逐行读取指定矩形，8 位灰度/RGB/RGBA、SUB 滤波、DEFLATE level 1、分块 IDAT 与 CRC32。灰度/彩色/透明原图均逐像素回归。
 
-Android：Capacitor 9.1.1；JDK 21、AGP 9.4.1、Gradle Wrapper 9.8.2、compile SDK 37，minSdk 31。Kotlin 使用 MediaStore.Images、RELATIVE_PATH=Pictures/MathSlice、IS_PENDING；发布完成才 resolve。失败清理半成品，启动时清理本应用未完成项。跨桥采用每块 192 KiB 的有界传输，避免整张 PNG 转成巨大 Base64 字符串。
+单张上限 80 MiB、4800 万像素、单边 32767px。4000×6000 的 RGBA 全图约 91.6 MiB，预览有界不消除原图解码峰值。
 
-官方依据：https://capacitorjs.com/docs/updating/9-0 、https://capacitorjs.com/docs/guides/storage 、https://developer.android.com/training/data-storage/shared/media 。
+## 模型
+
+检测与识别模型分开固定 revision 与 SHA-256，按需下载、可续传、可删除，不随 APK 打包。推理后台运行，结果绑定 pageId/revision，只有用户确认且版本仍匹配才应用，作为一次可撤销动作。契约见 [OCR](ocr.md)。

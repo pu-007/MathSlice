@@ -9,3 +9,4 @@ android/**/build/
 *.log
 __pycache__/
 releases/*.apk
+*.onnx

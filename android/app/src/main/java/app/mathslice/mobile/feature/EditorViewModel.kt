@@ -1,0 +1,382 @@
+package app.mathslice.mobile.feature
+
+import android.app.Application
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import app.mathslice.mobile.core.model.*
+import app.mathslice.mobile.data.ProjectStore
+import app.mathslice.mobile.data.model.ModelRepository
+import app.mathslice.mobile.data.model.ModelSelection
+import app.mathslice.mobile.data.model.ModelSpec
+import app.mathslice.mobile.media.NativeExporter
+import app.mathslice.mobile.ocr.OcrEngine
+import app.mathslice.mobile.ocr.RowSuggestion
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * Thin state machine over [EditorActions]. It owns no files, no bitmaps beyond the current preview,
+ * and no Android storage logic: every side effect goes through the actions layer.
+ */
+class EditorViewModel(application: Application) : AndroidViewModel(application) {
+    private val resolver = application.contentResolver
+    private val store = ProjectStore(application)
+    private val models = ModelRepository(application)
+    private val actions = EditorActions(store, models, NativeExporter(application), OcrEngine(application, models))
+    private val mutable = MutableStateFlow(EditorUiState(selectedModel = models.selection()))
+    val state = mutable.asStateFlow()
+    private val history = EditorHistory()
+    private var previewJob: Job? = null
+    private var taskJob: Job? = null
+
+    init { reload() }
+
+    fun reload() { viewModelScope.launch {
+        mutable.update { it.copy(loading = true, error = null) }
+        try {
+            val (snapshot, preferences) = actions.load()
+            val selected = snapshot.selectedId?.takeIf { id -> snapshot.active.any { it.id == id } } ?: snapshot.active.firstOrNull()?.id
+            val models = actions.modelStates()
+            mutable.update { it.copy(snapshot = snapshot.copy(selectedId = selected), preferences = preferences, loading = false, models = models, selectedModel = actions.selection()) }
+            actions.recoverPending()
+            showPreview(selected)
+        } catch (error: Exception) {
+            mutable.update { it.copy(loading = false, error = "无法读取项目：${error.message}。请保留应用数据。") }
+        }
+    } }
+
+    fun select(id: String) {
+        val state = mutable.value
+        if (state.busy != null || state.dirty || state.snapshot.selectedId == id) return
+        actions.cancelDetection()
+        mutable.update { it.copy(snapshot = it.snapshot.copy(selectedId = id), suggestion = null) }
+        syncHistory()
+        showPreview(id)
+        viewModelScope.launch { runCatching { actions.select(id) }.onFailure { fail("当前位置保存失败：${it.message}") } }
+    }
+
+    fun navigate(delta: Int) {
+        val state = mutable.value
+        state.active.getOrNull(state.pageIndex + delta)?.let { select(it.id) }
+    }
+
+    private fun showPreview(id: String?) {
+        previewJob?.cancel()
+        mutable.update { it.copy(preview = null) }
+        val page = mutable.value.snapshot.page(id) ?: return
+        previewJob = viewModelScope.launch {
+            val bitmap = actions.preview(page) ?: return@launch
+            if (mutable.value.snapshot.selectedId == id) mutable.update { it.copy(preview = bitmap) } else bitmap.recycle()
+        }
+    }
+
+    fun edit(edit: Edit, remember: Boolean = true) {
+        val state = mutable.value
+        val page = state.page ?: return
+        if (state.busy != null || edit == page.edit) return
+        val changed = page.copy(edit = edit, revision = page.revision + 1)
+        try {
+            Geometry.validate(changed)
+        } catch (error: Exception) {
+            fail(error.message ?: "编辑无效"); return
+        }
+        if (remember) history.of(page.id).push(page.edit, edit)
+        replace(changed)
+        mutable.update { it.copy(dirty = true, suggestion = null) }
+        syncHistory()
+        persist(changed)
+    }
+
+    private fun persist(page: Page) {
+        viewModelScope.launch {
+            try {
+                actions.save(page)
+                mutable.update { state ->
+                    val current = state.page
+                    if (current?.id == page.id && current.revision == page.revision) state.copy(dirty = false) else state
+                }
+            } catch (error: Exception) {
+                fail("尚未保存：${error.message}。请重试保存。")
+            }
+        }
+    }
+
+    fun retrySave() { mutable.value.page?.let(::persist) }
+
+    fun undo() { jumpHistory(undo = true) }
+    fun redo() { jumpHistory(undo = false) }
+
+    private fun jumpHistory(undo: Boolean) {
+        if (mutable.value.busy != null) return
+        val page = mutable.value.page ?: return
+        val history = history.peek(page.id) ?: return
+        val edit = if (undo) history.undo(page.edit) else history.redo(page.edit)
+        edit?.let { edit(it, remember = false) }
+    }
+
+    fun addCut(horizontal: Boolean) {
+        val page = mutable.value.page ?: return
+        edit(Geometry.addCut(page.edit, horizontal, if (horizontal) page.height else page.width))
+    }
+
+    fun toggle(id: String) { mutable.value.page?.let { edit(Geometry.toggle(it.edit, id)) } }
+
+    fun moveCut(id: String, horizontal: Boolean, pixels: Int) {
+        val page = mutable.value.page ?: return
+        edit(Geometry.nudgeCut(page.edit, id, horizontal, pixels, if (horizontal) page.height else page.width))
+    }
+
+    fun deleteCut(id: String) { mutable.value.page?.let { edit(Geometry.deleteCut(it.edit, id)) } }
+
+    fun addBox(bounds: Bounds) { mutable.value.page?.let { edit(Geometry.addBox(it.edit, bounds)) } }
+
+    fun updateBox(id: String, bounds: Bounds) { mutable.value.page?.let { edit(Geometry.updateBox(it.edit, id, bounds)) } }
+
+    fun deleteBox(id: String) { mutable.value.page?.let { edit(Geometry.deleteBox(it.edit, id)) } }
+
+    fun setMode(mode: EditMode) { mutable.value.page?.let { edit(it.edit.copy(mode = mode)) } }
+
+    fun copyPrevious() {
+        val state = mutable.value
+        val current = state.page ?: return
+        val previous = state.active.getOrNull(state.pageIndex - 1) ?: return
+        edit(Geometry.copyGrid(previous.edit, current.edit))
+    }
+
+    fun applyCrop(crop: Bounds) {
+        val page = mutable.value.page ?: return
+        edit(Geometry.crop(page.edit, crop, page.width, page.height))
+    }
+
+    fun import(uris: List<Uri>) = task("导入图片…") {
+        val result = actions.import(uris, mutable.value.preferences.defaultRows) { index, total ->
+            mutable.update { it.copy(busy = "导入 $index/$total…") }
+        }
+        if (result.pages.isNotEmpty()) {
+            mutable.update { it.copy(snapshot = it.snapshot.copy(pages = it.snapshot.pages + result.pages, selectedId = result.pages.last().id)) }
+            showPreview(result.pages.last().id)
+            syncHistory()
+        }
+        tell("已导入 ${result.pages.size} 张" + if (result.failures.isEmpty()) "" else "；${result.failures.joinToString("；")}")
+    }
+
+    fun export(single: String? = null, failedOnly: Boolean = false) {
+        val snapshot = mutable.value.page ?: return
+        if (mutable.value.dirty) { fail("编辑尚未保存，请重试保存后再导出"); return }
+        val regions = Geometry.regions(snapshot.edit).filter {
+            !it.excluded && (single == null || it.id == single) && (!failedOnly || snapshot.exports.any { e -> e.id == it.id && e.error != null })
+        }
+        if (regions.isEmpty()) { tell("没有可导出的保留区域"); return }
+        task("保存到相册…") {
+            val partial = mutableListOf<ExportEntry>()
+            val outcome = try {
+                actions.export(snapshot, regions, onResult = { partial += it }) { done, total ->
+                    mutable.update { it.copy(busy = "已处理 $done/$total…") }
+                }
+            } catch (cancelled: CancellationException) {
+                withContext(NonCancellable) { recordCancelled(snapshot, regions, partial, failedOnly) }
+                throw cancelled
+            }
+            val all = when {
+                failedOnly && snapshot.exportRevision == snapshot.revision -> snapshot.exports.map { old -> outcome.entries.firstOrNull { it.id == old.id } ?: old }
+                else -> outcome.entries
+            }
+            val page = snapshot.copy(exports = all, exportRevision = snapshot.revision)
+            actions.save(page); replace(page)
+            tell("已保存 ${outcome.saved} 张到 Pictures/MathSlice" + if (outcome.failed > 0) "；${outcome.failed} 张失败，可在导出记录重试" else "")
+            maybeArchive(page)
+        }
+    }
+
+    /** A cancelled batch keeps what really reached the gallery and marks the rest retryable. */
+    private suspend fun recordCancelled(page: Page, regions: List<Region>, partial: List<ExportEntry>, failedOnly: Boolean) {
+        val entries = partial + regions.filter { region -> partial.none { it.id == region.id } }
+            .map { ExportEntry(it.id, it.label, error = "已取消，可重试") }
+        val all = if (failedOnly && page.exportRevision == page.revision) page.exports.map { old -> entries.firstOrNull { it.id == old.id } ?: old } else entries
+        val changed = page.copy(exports = all, exportRevision = page.revision)
+        runCatching { actions.save(changed); replace(changed) }
+    }
+
+    private suspend fun maybeArchive(page: Page) {
+        if (!mutable.value.preferences.autoTrash) return
+        val kept = Geometry.regions(page.edit).filterNot { it.excluded }
+        if (kept.isEmpty() || !kept.all { region -> page.exports.any { it.id == region.id && it.uri != null && it.error == null } }) return
+        val changed = actions.archive(page, automatic = true)
+        replace(changed)
+        requestSourceTrash?.invoke(changed, true, false)
+    }
+
+    /** Set by the Activity: it owns the MediaStore consent dialog. */
+    var requestSourceTrash: ((Page, Boolean, Boolean) -> Unit)? = null
+
+    fun archive() {
+        val page = mutable.value.page ?: return
+        if (mutable.value.dirty) return
+        task("移入回收站…") {
+            val changed = actions.archive(page, automatic = false)
+            replace(changed)
+            val next = mutable.value.active.firstOrNull()?.id
+            mutable.update { it.copy(snapshot = it.snapshot.copy(selectedId = next)) }
+            showPreview(next); syncHistory()
+            requestSourceTrash?.invoke(changed, true, true)
+            tell("已移入应用回收站")
+        }
+    }
+
+    fun restore(page: Page) = task("恢复图片…") {
+        val changed = actions.restore(page)
+        replace(changed)
+        mutable.update { it.copy(snapshot = it.snapshot.copy(selectedId = changed.id)) }
+        showPreview(changed.id); syncHistory()
+        if (page.sourceTrashed) requestSourceTrash?.invoke(changed, false, true)
+        tell("已恢复图片与编辑")
+    }
+
+    fun sourceTrashResult(pageId: String, trashed: Boolean, changed: Boolean, message: String) {
+        viewModelScope.launch {
+            if (changed) mutable.value.snapshot.pages.firstOrNull { it.id == pageId }?.let { page ->
+                val updated = page.copy(sourceTrashed = trashed)
+                runCatching { actions.save(updated); replace(updated) }.onFailure { fail("来源状态保存失败：${it.message}") }
+            }
+            tell(message)
+        }
+    }
+
+    fun delete(page: Page) = task("删除应用副本…") {
+        actions.delete(page)
+        history.drop(page.id)
+        mutable.update { it.copy(snapshot = it.snapshot.copy(pages = it.snapshot.pages.filterNot { p -> p.id == page.id })) }
+        tell("已删除应用副本")
+    }
+
+    fun savePreferences(preferences: Preferences) {
+        viewModelScope.launch {
+            runCatching { actions.savePreferences(preferences); mutable.update { it.copy(preferences = preferences) } }
+                .onFailure { fail("设置保存失败：${it.message}") }
+        }
+    }
+
+    fun detectRows() {
+        val page = mutable.value.page ?: return
+        val bitmap = mutable.value.preview ?: return
+        task("准备检测模型…") {
+            val result = actions.ocr.analyze(bitmap, page.edit.crop) { text -> mutable.update { it.copy(busy = text) } }
+            val current = mutable.value.page
+            if (current?.id == page.id && current.revision == page.revision) {
+                if (result.rows.isEmpty()) tell(emptyMessage(result)) else mutable.update { it.copy(suggestion = PendingSuggestion(page.id, page.revision, result)) }
+            }
+        }
+    }
+
+    private fun emptyMessage(result: RowSuggestion): String {
+        val detected = "检测到 ${result.detectedBoxes} 个内容框"
+        val numbers = if (result.recognised) "，识别到 ${result.anchorCount} 个序号" else "，未识别到序号"
+        return "$detected$numbers，未找到可靠切分点，保留当前切线"
+    }
+
+    fun applySuggestion(merge: Boolean, useAnchorsOnly: Boolean = false) {
+        val suggestion = mutable.value.suggestion ?: return
+        val page = mutable.value.page ?: return
+        if (suggestion.pageId != page.id || suggestion.revision != page.revision) { dismissSuggestion(); return }
+        val source = if (useAnchorsOnly) suggestion.result.rows.filter { row ->
+            suggestion.result.whitespaceRows.none { kotlin.math.abs(it - row) < .001f }
+        } else suggestion.result.rows
+        if (source.isEmpty()) { tell("序号锚点没有独立切分点"); return }
+        edit(Geometry.withSuggestedRows(page.edit, source, merge, page.width, page.height))
+        dismissSuggestion()
+    }
+
+    fun dismissSuggestion() { mutable.update { it.copy(suggestion = null) } }
+
+    fun downloadModel(spec: ModelSpec) = task("下载 ${spec.displayName}…") {
+        actions.download(spec) { bytes, total -> mutable.update { it.copy(busy = "下载 ${spec.displayName} ${bytes * 100 / total.coerceAtLeast(1)}%") } }
+        mutable.update { it.copy(models = actions.modelStates()) }
+        tell("${spec.displayName}已就绪，可离线使用")
+    }
+
+    fun deleteModel(spec: ModelSpec) = task("清理 ${spec.displayName}…") {
+        actions.deleteModel(spec)
+        mutable.update { it.copy(models = actions.modelStates()) }
+        tell("已清理 ${spec.displayName}")
+    }
+
+    fun chooseModel(selection: ModelSelection) {
+        viewModelScope.launch {
+            runCatching { actions.chooseModels(selection); mutable.update { it.copy(selectedModel = selection) } }
+                .onFailure { fail("模型选择保存失败：${it.message}") }
+        }
+    }
+
+    fun thumbnailPath(page: Page): String = actions.thumbnail(page).absolutePath
+
+    /** Test seam: imports raw bytes through the same storage path the picker uses. */
+    internal suspend fun importForTest(bytes: ByteArray, name: String, rows: Int): Page =
+        actions.store.importStream(java.io.ByteArrayInputStream(bytes), name, rows)
+
+    fun refreshModels() { viewModelScope.launch { mutable.update { it.copy(models = actions.modelStates()) } } }
+
+    fun backup(uri: Uri) = task("导出项目备份…") {
+        actions.backup(uri, resolver)
+        tell("项目备份已保存")
+    }
+
+    fun restoreBackup(uri: Uri) = task("恢复项目备份…") {
+        val count = actions.restoreBackup(uri, resolver)
+        val (snapshot, _) = actions.load()
+        val selected = snapshot.active.firstOrNull()?.id
+        mutable.update { it.copy(snapshot = snapshot.copy(selectedId = selected)) }
+        showPreview(selected)
+        tell("已恢复 $count 个项目，重复原图已跳过")
+    }
+
+    fun cancelTask() { actions.cancelDetection(); taskJob?.cancel() }
+
+    private fun task(label: String, action: suspend () -> Unit) {
+        val state = mutable.value
+        if (state.busy != null || state.loading) return
+        if (state.dirty) { fail("编辑尚未保存，请先重试保存"); return }
+        mutable.update { it.copy(busy = label) }
+        taskJob = viewModelScope.launch {
+            try {
+                action()
+            } catch (error: CancellationException) {
+                tell("任务已取消，已完成的保存保留")
+            } catch (error: OutOfMemoryError) {
+                fail("可用内存不足，请使用更小图片后重试")
+            } catch (error: Exception) {
+                fail(error.message ?: "操作失败，请重试")
+            } finally {
+                mutable.update { it.copy(busy = null, models = actions.modelStates()) }
+            }
+        }
+    }
+
+    private fun replace(page: Page) {
+        mutable.update { state -> state.copy(snapshot = state.snapshot.copy(pages = state.snapshot.pages.map { if (it.id == page.id) page else it })) }
+    }
+
+    private fun syncHistory() {
+        val history = history.peek(mutable.value.snapshot.selectedId)
+        mutable.update { it.copy(canUndo = history?.canUndo == true, canRedo = history?.canRedo == true) }
+    }
+
+    fun tell(text: String) { mutable.update { it.copy(message = text) } }
+    fun fail(text: String) { mutable.update { it.copy(error = text) } }
+    fun clearMessage() { mutable.update { it.copy(message = null) } }
+    fun clearError() { mutable.update { it.copy(error = null) } }
+
+    override fun onCleared() {
+        actions.cancelDetection()
+        actions.ocr.close()
+        super.onCleared()
+    }
+}

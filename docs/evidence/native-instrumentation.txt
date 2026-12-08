@@ -1,0 +1,9 @@
+
+app.mathslice.mobile.NativePipelineTest:............
+app.mathslice.mobile.ComposeEditorTest:....
+
+Time: 44.235
+
+OK (16 tests)
+
+

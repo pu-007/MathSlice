@@ -1,0 +1,13 @@
+{
+	"appId": "app.mathslice.mobile",
+	"appName": "MathSlice",
+	"webDir": "dist",
+	"server": {
+		"androidScheme": "https",
+		"hostname": "localhost"
+	},
+	"android": {
+		"allowMixedContent": false,
+		"webContentsDebuggingEnabled": false
+	}
+}

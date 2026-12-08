@@ -1,7 +1,15 @@
-# v0.1.0 测试交付
+# 本地测试交付
 
-`MathSlice-v0.1.0-debug.apk` 为本次 Android 12+ 测试安装包，使用开发签名。APK 校验和见同目录 `SHA256SUMS`，构建来源为当前项目源码。
+| 安装包 | 内容 |
+| --- | --- |
+| [MathSlice-v0.4.0-debug.apk](MathSlice-v0.4.0-debug.apk) | 当前版本：切线、多框、序号锚点自动横线、small/tiny/medium 双档模型、原生 PNG、备份恢复 |
+| [MathSlice-v0.3.0-debug.apk](MathSlice-v0.3.0-debug.apk) | 上一版原生 Kotlin/Compose，保留用于回溯 |
+| [MathSlice-v0.1.0-debug.apk](MathSlice-v0.1.0-debug.apk) | 历史 WebView 基础版，用于升级前迁移 |
 
-Web 构建产物在 `../dist/`。构建方式见项目 README 与 docs/android-build.md，实际测试和待验证范围见 docs/test-report.md 与 docs/known-issues.md。
+v0.4.0 最低 Android 12，覆盖 arm64-v8a 与 x86_64，包体 63,248,295 字节（约 60.32 MiB）。模型按需下载（默认 small 合计约 30 MiB），不随包分发。使用 Android 开发签名，仅供侧载测试；可覆盖同签名的旧版。
 
-当前基础版开发使用本地 Git 仓库并按阶段提交。APK 交付后等待用户手机反馈；根据反馈修正并另行安排远程推送，再进入 v0.2.0 自动 Row。自动 Col 不在规划内，v0.3.0 为独立框选模式。
+**升级前先备份旧版数据**，详见 [迁移说明](../docs/migration.md)。原生版保留旧 WebView 目录但不直接读取 IndexedDB，需通过标准备份恢复。
+
+校验：`cd releases && sha256sum -c SHA256SUMS`。v0.4.0 SHA-256：`aa2cf39bb9caa70efff567ff76a58d0a48dafcf98a9b37f0e97414e72fa50a6f`。
+
+[构建方法](../docs/android-build.md) · [实际测试](../docs/test-report.md) · [已知限制](../docs/known-issues.md) · [机器证据](../docs/evidence/README.md)。已构建 R8 优化的 unsigned release，未配置发行证书，因此本目录交付实际安装验证过的 debug 包。

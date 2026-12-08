@@ -1,0 +1,33 @@
+{
+  "device": "emulator-5554",
+  "api": 37,
+  "cases": [
+    {
+      "source": [
+        2000,
+        3000
+      ],
+      "sourceBytes": 3054134,
+      "sourceSha256": "46f8621bba02d8eec86f1b424a86af2931e55736c46bbf2622362ee6433fb75f",
+      "oldSeconds": 28.14,
+      "nativeMedianSeconds": 0.246743516,
+      "nativeSpeedup": 114.05,
+      "fullUiMedianSeconds": 0.817127606,
+      "fullUiSpeedup": 34.44
+    },
+    {
+      "source": [
+        4000,
+        6000
+      ],
+      "sourceBytes": 11973635,
+      "sourceSha256": "7fa034886b24a6ce1934b2855948a109e23a5a04b1806ebfb7c0a5def6c85558",
+      "oldSeconds": 24.823,
+      "nativeMedianSeconds": 0.738849767,
+      "nativeSpeedup": 33.6,
+      "fullUiMedianSeconds": 1.35775374,
+      "fullUiSpeedup": 18.28
+    }
+  ],
+  "note": "Same JPEG bytes and 4 regions; fullUi includes Compose click + metadata save + UI idle."
+}

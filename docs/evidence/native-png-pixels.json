@@ -1,0 +1,17 @@
+[
+  {
+    "format": "GRAY",
+    "checkedPixels": 23247,
+    "bytes": 596
+  },
+  {
+    "format": "RGB",
+    "checkedPixels": 23247,
+    "bytes": 1280
+  },
+  {
+    "format": "RGBA",
+    "checkedPixels": 23247,
+    "bytes": 35400
+  }
+]

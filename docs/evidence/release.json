@@ -1,0 +1,41 @@
+{
+  "version": "0.4.0",
+  "versionCode": 400,
+  "minSdk": 31,
+  "targetSdk": 37,
+  "apk": "MathSlice-v0.4.0-debug.apk",
+  "bytes": 63248295,
+  "sha256": "aa2cf39bb9caa70efff567ff76a58d0a48dafcf98a9b37f0e97414e72fa50a6f",
+  "abis": [
+    "arm64-v8a",
+    "x86_64"
+  ],
+  "signature": "Android development key",
+  "webAssets": [],
+  "packagedAssets": [
+    "ocr/ppocrv6_small_rec_dict.txt"
+  ],
+  "jvmTests": {
+    "suites": [
+      "app.mathslice.mobile.GeometryTest",
+      "app.mathslice.mobile.QuestionNumberTest",
+      "app.mathslice.mobile.AnchorPlannerTest"
+    ],
+    "tests": "31",
+    "failures": "0",
+    "errors": "0"
+  },
+  "instrumentation": "18 passed; 0 failures",
+  "lint": "0 errors, 17 warnings",
+  "device": "API 37 x86_64 local emulator; no physical phone claim",
+  "models": {
+    "default": "det_small + rec_small",
+    "tiers": [
+      "tiny",
+      "small",
+      "medium"
+    ],
+    "bundled": false,
+    "verification": "revision-pinned URL + SHA-256 checked before first use"
+  }
+}

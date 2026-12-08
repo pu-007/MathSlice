@@ -1,0 +1,349 @@
+package app.mathslice.mobile.data
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.ImageDecoder
+import android.net.Uri
+import android.provider.MediaStore
+import android.provider.OpenableColumns
+import android.util.AtomicFile
+import app.mathslice.mobile.core.model.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.io.InputStream
+import java.io.OutputStream
+import java.security.MessageDigest
+import java.util.zip.ZipEntry
+import java.util.zip.ZipException
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+/**
+ * Project persistence: one atomic JSON manifest plus one file per page for the original, the
+ * bounded preview and the thumbnail. Edits rewrite only the manifest; the original is never
+ * re-encoded.
+ */
+class ProjectStore(
+    private val context: Context,
+    root: File = File(context.filesDir, "native-projects"),
+    private val preferencesFile: android.content.SharedPreferences = context.getSharedPreferences("mathslice-native", Context.MODE_PRIVATE)
+) {
+    val directory: File = root.apply { check(isDirectory || mkdirs()) }
+    private val manifest = AtomicFile(File(directory, "projects.json"))
+    private val mutex = Mutex()
+    private var cached: ProjectSnapshot? = null
+
+    fun original(page: Page) = File(directory, "${page.id}.source")
+    fun previewFile(page: Page) = File(directory, "${page.id}.preview")
+    fun thumbnailFile(page: Page) = File(directory, "${page.id}.thumb")
+
+    fun preferences() = Preferences(
+        defaultRows = preferencesFile.getInt("rows", 3).coerceIn(0, 16),
+        autoTrash = preferencesFile.getBoolean("autoTrash", false),
+        introduced = preferencesFile.getBoolean("introduced", false)
+    )
+
+    fun savePreferences(value: Preferences) {
+        check(preferencesFile.edit().putInt("rows", value.defaultRows).putBoolean("autoTrash", value.autoTrash).putBoolean("introduced", value.introduced).commit()) { "设置保存失败" }
+    }
+
+    suspend fun load(): ProjectSnapshot = withContext(Dispatchers.IO) { mutex.withLock { loadLocked() } }
+
+    private fun loadLocked(): ProjectSnapshot {
+        cached?.let { return it }
+        if (!manifest.baseFile.exists() && !File(directory, "projects.json.bak").exists()) {
+            return ProjectSnapshot().also { cached = it }
+        }
+        val json = JSONObject(manifest.openRead().bufferedReader().use { it.readText() })
+        require(json.getInt("schema") == ProjectCodec.SCHEMA) { "不支持的项目版本；原数据已保留" }
+        val selected = json.optString("selected").ifBlank { null }
+        val array = json.getJSONArray("pages")
+        val pages = (0 until array.length()).map { ProjectCodec.decode(array.getJSONObject(it)) }
+        require(pages.map { it.id }.distinct().size == pages.size) { "项目标识重复" }
+        require(pages.all { original(it).isFile }) { "项目原图缺失；原数据已保留" }
+        return ProjectSnapshot(pages, selected).also { cached = it }
+    }
+
+    private fun commit(snapshot: ProjectSnapshot) {
+        val data = JSONObject()
+            .put("schema", ProjectCodec.SCHEMA)
+            .put("selected", snapshot.selectedId ?: "")
+            .put("pages", JSONArray().apply { snapshot.pages.forEach { put(ProjectCodec.encode(it)) } })
+            .toString().toByteArray()
+        val stream = manifest.startWrite()
+        try {
+            stream.write(data); manifest.finishWrite(stream)
+        } catch (error: Exception) {
+            manifest.failWrite(stream); throw error
+        }
+        cached = snapshot
+    }
+
+    suspend fun select(id: String?) = withContext(Dispatchers.IO) { mutex.withLock {
+        commit(loadLocked().copy(selectedId = id))
+    } }
+
+    suspend fun save(page: Page) = withContext(Dispatchers.IO) { mutex.withLock {
+        Geometry.validate(page)
+        val snapshot = loadLocked()
+        require(snapshot.pages.any { it.id == page.id }) { "项目不存在" }
+        commit(snapshot.copy(pages = snapshot.pages.map { if (it.id == page.id && it.revision <= page.revision) page else it }))
+    } }
+
+    suspend fun remove(page: Page) = withContext(Dispatchers.IO) { mutex.withLock {
+        val existing = loadLocked().pages.first { it.id == page.id }
+        require(existing.trashedAt != null) { "请先移入回收站" }
+        commit(loadLocked().let { it.copy(pages = it.pages.filterNot { p -> p.id == page.id }) })
+        filesOf(page).forEach { file -> if (file.exists()) check(file.delete()) { "项目已移除，部分文件清理失败" } }
+    } }
+
+    suspend fun import(uri: Uri, defaultRows: Int): Page = withContext(Dispatchers.IO) {
+        var name = "作业图片"
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) name = cursor.getString(0) ?: name
+        }
+        val media = runCatching { if (uri.authority == MediaStore.AUTHORITY) uri else MediaStore.getMediaUri(context, uri) }.getOrNull()
+        val source = requireNotNull(context.contentResolver.openInputStream(uri)) { "无法读取来源图片" }
+        source.use { importStream(it, name, defaultRows, uri.toString(), media?.toString()) }
+    }
+
+    suspend fun importStream(
+        input: InputStream,
+        name: String,
+        defaultRows: Int = 3,
+        sourceUri: String? = null,
+        mediaUri: String? = null
+    ): Page = withContext(Dispatchers.IO) {
+        val id = newId()
+        val file = File(directory, "$id.source")
+        val created = mutableListOf(file)
+        try {
+            val digest = MessageDigest.getInstance("SHA-256")
+            var total = 0L
+            FileOutputStream(file).use { output ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    currentCoroutineContext().ensureActive()
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    require(total <= MAX_SOURCE_BYTES) { "单张图片不能超过 ${MAX_SOURCE_BYTES / 1024 / 1024} MiB" }
+                    require(directory.usableSpace > MIN_FREE_BYTES) { "存储空间不足" }
+                    digest.update(buffer, 0, count); output.write(buffer, 0, count)
+                }
+                output.fd.sync()
+            }
+            require(total > 0) { "图片为空" }
+            val fingerprint = digest.digest().toHex()
+            mutex.withLock {
+                val duplicate = loadLocked().pages.firstOrNull { it.fingerprint == fingerprint }
+                require(duplicate == null) { if (duplicate?.trashedAt != null) "图片已在回收站，请恢复" else "图片已在队列中" }
+            }
+            var width = 0
+            var height = 0
+            var grayscale: Boolean? = null
+            val preview = ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
+                width = info.size.width; height = info.size.height
+                require(width in 4..32767 && height in 4..32767 && width.toLong() * height <= MAX_PIXELS) { "图片超过 4800 万像素或尺寸无效" }
+                val scale = minOf(1f, PREVIEW_MAX_SIDE.toFloat() / max(width, height))
+                decoder.setTargetSize(max(1, (width * scale).roundToInt()), max(1, (height * scale).roundToInt()))
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            }
+            try {
+                grayscale = detectGrayscale(preview)
+                val page = Page(
+                    id = id, name = name.take(240), width = width, height = height, fingerprint = fingerprint,
+                    edit = Geometry.defaults(minOf(defaultRows, (height / 2 - 1).coerceAtLeast(0))),
+                    sourceUri = sourceUri, mediaUri = mediaUri, grayscale = grayscale
+                )
+                created += previewFile(page)
+                created += thumbnailFile(page)
+                FileOutputStream(previewFile(page)).use { check(preview.compress(Bitmap.CompressFormat.WEBP_LOSSLESS, 100, it)) }
+                val scale = minOf(1f, THUMBNAIL_MAX_SIDE.toFloat() / max(preview.width, preview.height))
+                val thumb = Bitmap.createScaledBitmap(preview, max(1, (preview.width * scale).roundToInt()), max(1, (preview.height * scale).roundToInt()), true)
+                try {
+                    FileOutputStream(thumbnailFile(page)).use { check(thumb.compress(Bitmap.CompressFormat.WEBP_LOSSY, 80, it)) }
+                } finally {
+                    if (thumb !== preview) thumb.recycle()
+                }
+                mutex.withLock {
+                    val snapshot = loadLocked()
+                    require(snapshot.pages.none { it.fingerprint == fingerprint }) {
+                        if (snapshot.pages.any { it.fingerprint == fingerprint && it.trashedAt != null }) "图片已在回收站，请恢复" else "图片已在队列中"
+                    }
+                    Geometry.validate(page)
+                    commit(snapshot.copy(pages = snapshot.pages + page, selectedId = page.id))
+                }
+                return@withContext page
+            } finally {
+                preview.recycle()
+            }
+        } catch (error: Throwable) {
+            created.forEach { it.delete() }
+            throw error
+        }
+    }
+
+    suspend fun preview(page: Page): Bitmap = withContext(Dispatchers.IO) {
+        ImageDecoder.decodeBitmap(ImageDecoder.createSource(previewFile(page))) { decoder, _, _ ->
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        }
+    }
+
+    suspend fun backup(output: OutputStream) = withContext(Dispatchers.IO) { mutex.withLock {
+        val snapshot = loadLocked()
+        ZipOutputStream(output.buffered()).use { zip ->
+            zip.putNextEntry(ZipEntry("manifest.json"))
+            zip.write(JSONObject().put("schema", ProjectCodec.SCHEMA)
+                .put("pages", JSONArray().apply { snapshot.pages.forEach { put(ProjectCodec.encode(it)) } })
+                .toString().toByteArray())
+            zip.closeEntry()
+            snapshot.pages.forEach { page ->
+                currentCoroutineContext().ensureActive()
+                zip.putNextEntry(ZipEntry("${page.id}.source"))
+                original(page).inputStream().use { it.copyTo(zip) }
+                zip.closeEntry()
+            }
+        }
+    } }
+
+    /** Stages the whole archive, verifies every source, then commits once. Existing projects win. */
+    suspend fun restore(input: InputStream): Int = withContext(Dispatchers.IO) {
+        val staging = File(context.cacheDir, "restore-${newId()}").apply { check(mkdirs()) }
+        val added = mutableListOf<Page>()
+        try {
+            var bytes = 0L
+            ZipInputStream(input.buffered()).use { zip ->
+                var count = 0
+                while (true) {
+                    val entry = zip.nextEntry ?: break
+                    require(++count <= 1001 && !entry.isDirectory && entry.name.matches(SOURCE_ENTRY)) { "备份含有无效文件" }
+                    val file = File(staging, entry.name)
+                    require(!file.exists()) { "备份含有重复文件" }
+                    var fileBytes = 0L
+                    file.outputStream().use { out ->
+                        val buffer = ByteArray(64 * 1024)
+                        while (true) {
+                            currentCoroutineContext().ensureActive()
+                            val n = zip.read(buffer)
+                            if (n < 0) break
+                            bytes += n; fileBytes += n
+                            require(bytes <= MAX_ARCHIVE_BYTES && fileBytes <= MAX_SOURCE_BYTES) { "备份超过导入限制" }
+                            out.write(buffer, 0, n)
+                        }
+                    }
+                }
+            }
+            val manifestFile = File(staging, "manifest.json")
+            require(manifestFile.length() in 1..MAX_MANIFEST_BYTES)
+            val root = JSONObject(manifestFile.readText())
+            require(root.getInt("schema") == ProjectCodec.SCHEMA)
+            val entries = root.getJSONArray("pages")
+            require(entries.length() <= 1000) { "备份项目数量超过限制" }
+            val records = (0 until entries.length()).map { ProjectCodec.decode(entries.getJSONObject(it)) }
+            require(records.map { it.id }.distinct().size == records.size) { "备份项目标识重复" }
+            mutex.withLock {
+                val snapshot = loadLocked()
+                for (record in records) {
+                    currentCoroutineContext().ensureActive()
+                    if ((snapshot.pages + added).any { it.fingerprint == record.fingerprint }) continue
+                    val file = File(staging, "${record.id}.source")
+                    require(file.isFile) { "备份缺少原图" }
+                    require(file.inputStream().use { sha256(it) } == record.fingerprint) { "备份原图校验失败" }
+                    val page = record.copy(id = newId(), sourceUri = null, mediaUri = null, sourceTrashed = false)
+                    added += page
+                    file.copyTo(original(page))
+                    writePreview(page)
+                }
+                commit(snapshot.copy(pages = snapshot.pages + added))
+            }
+            added.size
+        } catch (error: Throwable) {
+            added.forEach { page -> filesOf(page).forEach { it.delete() } }
+            if (error is ZipException) throw IllegalArgumentException("备份包含不安全路径或 ZIP 数据损坏", error)
+            throw error
+        } finally {
+            staging.deleteRecursively()
+        }
+    }
+
+    /** Decodes the original once, writes a bounded preview and thumbnail, and caches grayscale. */
+    private fun writePreview(page: Page) {
+        val preview = ImageDecoder.decodeBitmap(ImageDecoder.createSource(original(page))) { decoder, info, _ ->
+            require(info.size.width == page.width && info.size.height == page.height) { "备份尺寸不匹配" }
+            val scale = minOf(1f, PREVIEW_MAX_SIDE.toFloat() / max(info.size.width, info.size.height))
+            decoder.setTargetSize(max(1, (info.size.width * scale).roundToInt()), max(1, (info.size.height * scale).roundToInt()))
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        }
+        try {
+            previewFile(page).outputStream().use { check(preview.compress(Bitmap.CompressFormat.WEBP_LOSSLESS, 100, it)) }
+            val scale = minOf(1f, THUMBNAIL_MAX_SIDE.toFloat() / max(preview.width, preview.height))
+            val thumb = Bitmap.createScaledBitmap(preview, max(1, (preview.width * scale).roundToInt()), max(1, (preview.height * scale).roundToInt()), true)
+            try {
+                thumbnailFile(page).outputStream().use { check(thumb.compress(Bitmap.CompressFormat.WEBP_LOSSY, 80, it)) }
+            } finally {
+                if (thumb !== preview) thumb.recycle()
+            }
+        } finally {
+            preview.recycle()
+        }
+    }
+
+    private fun filesOf(page: Page) = listOf(original(page), previewFile(page), thumbnailFile(page))
+
+    private fun detectGrayscale(bitmap: Bitmap): Boolean {
+        val row = IntArray(minOf(bitmap.width, 512))
+        var y = 0
+        while (y < bitmap.height) {
+            var x = 0
+            while (x < bitmap.width) {
+                val width = minOf(row.size, bitmap.width - x)
+                bitmap.getPixels(row, 0, width, x, y, width, 1)
+                for (i in 0 until width) {
+                    val pixel = row[i]
+                    // Any visible alpha forces RGB(A); a fully opaque image can still be gray.
+                    if ((pixel ushr 24) != 255) return false
+                    if ((pixel and 255) != ((pixel ushr 8) and 255) || (pixel and 255) != ((pixel ushr 16) and 255)) return false
+                }
+                x += width
+            }
+            y += max(1, bitmap.height / 256)
+        }
+        return true
+    }
+
+    private fun sha256(input: InputStream): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            val n = input.read(buffer)
+            if (n < 0) break
+            digest.update(buffer, 0, n)
+        }
+        return digest.digest().toHex()
+    }
+
+    private fun ByteArray.toHex() = joinToString("") { "%02x".format(it) }
+
+    companion object {
+        const val PREVIEW_MAX_SIDE = 2048
+        const val THUMBNAIL_MAX_SIDE = 192
+        const val MAX_SOURCE_BYTES = 80L * 1024 * 1024
+        const val MAX_ARCHIVE_BYTES = 1024L * 1024 * 1024
+        const val MAX_MANIFEST_BYTES = 8L * 1024 * 1024
+        const val MAX_PIXELS = 48_000_000L
+        private const val MIN_FREE_BYTES = 16L * 1024 * 1024
+        private val SOURCE_ENTRY = Regex("manifest\\.json|[a-zA-Z0-9-]{1,80}\\.source")
+    }
+}

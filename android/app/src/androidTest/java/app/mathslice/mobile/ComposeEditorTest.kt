@@ -1,0 +1,199 @@
+package app.mathslice.mobile
+
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.lifecycle.ViewModelProvider
+import androidx.test.platform.app.InstrumentationRegistry
+import app.mathslice.mobile.core.model.Bounds
+import app.mathslice.mobile.core.model.EditMode
+import app.mathslice.mobile.core.model.Geometry
+import app.mathslice.mobile.core.model.Page
+import app.mathslice.mobile.core.model.Preferences
+import app.mathslice.mobile.core.model.newId
+import app.mathslice.mobile.data.ProjectStore
+import app.mathslice.mobile.feature.EditorViewModel
+import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.*
+import org.junit.Assert.*
+
+class ComposeEditorTest {
+    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+    private lateinit var model: EditorViewModel
+    private var created: Page? = null
+    private lateinit var previousPreferences: Preferences
+    private val store by lazy { ProjectStore(compose.activity.applicationContext) }
+
+    @Before fun seed() {
+        model = ViewModelProvider(compose.activity)[EditorViewModel::class.java]
+        compose.waitUntil(15000) { !model.state.value.loading }
+        previousPreferences = model.state.value.preferences
+        compose.runOnIdle { model.savePreferences(previousPreferences.copy(introduced = true)) }
+        compose.waitUntil { model.state.value.preferences.introduced }
+        runBlocking {
+            val bitmap = android.graphics.Bitmap.createBitmap(900, 1400, android.graphics.Bitmap.Config.ARGB_8888)
+            bitmap.eraseColor(android.graphics.Color.WHITE)
+            val canvas = android.graphics.Canvas(bitmap)
+            val paint = android.graphics.Paint().apply { color = android.graphics.Color.BLACK; textSize = 32f }
+            canvas.drawText("MathSliceTest ${newId()}", 40f, 80f, paint)
+            val bytes = java.io.ByteArrayOutputStream().also { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+            bitmap.recycle()
+            created = model.importForTest(bytes, "MathSliceTest-compose.png", 3)
+        }
+        compose.runOnIdle { model.reload() }
+        compose.waitUntil(15000) { model.state.value.page?.id == created!!.id && model.state.value.preview != null && !model.state.value.loading }
+    }
+
+    @After fun cleanup() {
+        created?.let { page ->
+            runBlocking {
+                val current = store.load().pages.firstOrNull { it.id == page.id }
+                if (current != null) {
+                    store.save(current.copy(trashedAt = 1))
+                    store.remove(current.copy(trashedAt = 1))
+                }
+            }
+            compose.runOnIdle { model.reload() }
+        }
+        if (::previousPreferences.isInitialized) compose.runOnIdle { model.savePreferences(previousPreferences) }
+    }
+
+    @Test fun touchIgnoreDragUndoAndAccessibleActions() {
+        val original = model.state.value.page!!.edit
+        compose.onNodeWithTag("pageCanvas").performTouchInput { click(imagePoint(.3f, .12f)) }
+        compose.waitUntil { model.state.value.page!!.edit.excluded.size == 1 && !model.state.value.dirty }
+        compose.onNodeWithText("撤销", useUnmergedTree = true).performClick()
+        compose.waitUntil { model.state.value.page!!.edit == original && !model.state.value.dirty }
+        compose.onNodeWithTag("pageCanvas").performTouchInput {
+            down(imagePoint(.5f, .25f)); moveTo(imagePoint(.5f, .32f), 400); up()
+        }
+        compose.waitUntil { model.state.value.page!!.edit.rows.first().position > .30f && !model.state.value.dirty }
+        assertTrue(model.state.value.page!!.edit.excluded.isEmpty())
+        compose.onNodeWithText("撤销", useUnmergedTree = true).performClick()
+        compose.waitUntil { model.state.value.page!!.edit == original && !model.state.value.dirty }
+        compose.onNodeWithText("加横线").performClick()
+        compose.waitUntil { model.state.value.page!!.edit.rows.size == 4 && !model.state.value.dirty }
+        compose.onNodeWithText("工具").performClick()
+        compose.onNodeWithText("手动加列").performClick()
+        compose.waitUntil { model.state.value.page!!.edit.cols.size == 1 && !model.state.value.dirty }
+        assertTrue(model.state.value.canUndo)
+        compose.onNodeWithTag("exportAll").assertIsEnabled()
+    }
+
+    @Test fun independentBoxModeDrawMoveResizeAndUndo() {
+        val rows = model.state.value.page!!.edit.rows
+        compose.onNodeWithText("框选", useUnmergedTree = true).performClick()
+        compose.waitUntil { model.state.value.page!!.edit.mode == EditMode.BOXES && !model.state.value.dirty }
+        compose.onNodeWithText("画新框").performClick()
+        compose.onNodeWithTag("pageCanvas").performTouchInput {
+            down(imagePoint(.2f, .2f)); moveTo(imagePoint(.65f, .6f), 500); up()
+        }
+        compose.waitUntil(5000) { model.state.value.page!!.edit.boxes.size == 1 && !model.state.value.dirty }
+        val box = model.state.value.page!!.edit.boxes.single()
+        assertTrue(box.bounds.valid())
+        assertEquals(rows, model.state.value.page!!.edit.rows)
+        compose.onNodeWithTag("pageCanvas").performTouchInput {
+            down(imagePoint(.425f, .4f)); moveTo(imagePoint(.5f, .45f), 400); up()
+        }
+        compose.waitUntil { model.state.value.page!!.edit.boxes.single().bounds.left > .25f && !model.state.value.dirty }
+        val moved = model.state.value.page!!.edit.boxes.single()
+        assertEquals(box.bounds.width, moved.bounds.width, .005f)
+        compose.onNodeWithTag("pageCanvas").performTouchInput {
+            down(imagePoint(moved.bounds.right, moved.bounds.bottom)); moveTo(imagePoint(.85f, .8f), 400); up()
+        }
+        compose.waitUntil { model.state.value.page!!.edit.boxes.single().bounds.right > .82f && !model.state.value.dirty }
+        compose.onNodeWithText("撤销", useUnmergedTree = true).performClick()
+        compose.waitUntil { model.state.value.page!!.edit.boxes.single() == moved && !model.state.value.dirty }
+        compose.onNodeWithText("撤销", useUnmergedTree = true).performClick()
+        compose.waitUntil { model.state.value.page!!.edit.boxes.single() == box && !model.state.value.dirty }
+        compose.onNodeWithText("撤销", useUnmergedTree = true).performClick()
+        compose.waitUntil { model.state.value.page!!.edit.boxes.isEmpty() && !model.state.value.dirty }
+        compose.onNodeWithText("重做", useUnmergedTree = true).performClick()
+        compose.waitUntil { model.state.value.page!!.edit.boxes.singleOrNull() == box && !model.state.value.dirty }
+        compose.onNodeWithText("切线", useUnmergedTree = true).performClick()
+        compose.waitUntil { model.state.value.page!!.edit.mode == EditMode.GRID && !model.state.value.dirty }
+        assertEquals(rows, model.state.value.page!!.edit.rows)
+        assertEquals(listOf(box), model.state.value.page!!.edit.boxes)
+    }
+
+    @Test fun cropAndMultiTouchCancellationAndModePersistence() {
+        compose.onNodeWithText("工具").performClick()
+        compose.onNodeWithText("快速裁边").performClick()
+        compose.onNodeWithTag("pageCanvas").performTouchInput {
+            down(imagePoint(.12f, .12f)); moveTo(imagePoint(.88f, .9f), 400); up()
+        }
+        compose.onNodeWithText("应用裁边").performClick()
+        compose.waitUntil { model.state.value.page!!.edit.crop.left > .1f && !model.state.value.dirty }
+        val crop = model.state.value.page!!.edit.crop
+        compose.onNodeWithTag("pageCanvas").performTouchInput {
+            down(0, imagePoint(.4f, .25f)); moveTo(0, imagePoint(.4f, .3f), 100)
+            down(1, imagePoint(.6f, .5f)); moveTo(1, imagePoint(.65f, .55f), 100)
+            up(1); up(0)
+        }
+        assertEquals(crop, model.state.value.page!!.edit.crop)
+        compose.onNodeWithText("撤销", useUnmergedTree = true).performClick()
+        compose.waitUntil { model.state.value.page!!.edit.crop == Bounds() && !model.state.value.dirty }
+    }
+
+    @Test fun sameSourceFullUiExportPerformance() {
+        val report = JSONArray()
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        for (width in listOf(2000, 4000)) {
+            val existing = model.state.value.snapshot.pages.firstOrNull {
+                it.width == width && it.height == width * 3 / 2 && it.name.startsWith("MathSliceTestPerf-current-")
+            }
+            val page = existing ?: runBlocking {
+                InstrumentationRegistry.getInstrumentation().context.assets.open("benchmark-$width.jpg").use { stream ->
+                    model.importForTest(stream.readBytes(), "MathSliceTestPerf-current-$width-fixture.jpg", 3)
+                }
+            }
+            if (existing == null) {
+                compose.runOnIdle { model.reload() }
+                compose.waitUntil(15000) { model.state.value.snapshot.pages.any { it.id == page.id } && !model.state.value.loading }
+            }
+            assertEquals(4, Geometry.regions(page.edit).count { !it.excluded })
+            val times = mutableListOf<Double>()
+            val outputs = mutableListOf<android.net.Uri>()
+            try {
+                compose.runOnIdle { model.select(page.id) }
+                compose.waitUntil(15000) { model.state.value.page?.id == page.id && model.state.value.preview != null }
+                repeat(3) {
+                    val oldName = model.state.value.page!!.exports.firstOrNull()?.name
+                    val started = System.nanoTime()
+                    compose.onNodeWithTag("exportAll").performClick()
+                    compose.waitUntil(15000) {
+                        val result = model.state.value.page
+                        model.state.value.busy == null && result?.exports?.size == 4 &&
+                            result.exports.first().name != oldName && result.exportRevision == result.revision
+                    }
+                    times += (System.nanoTime() - started) / 1e9
+                    val entries = model.state.value.page!!.exports
+                    assertTrue(entries.all { it.uri != null && it.error == null })
+                    outputs += entries.map { android.net.Uri.parse(it.uri) }
+                }
+            } finally {
+                outputs.forEach { context.contentResolver.delete(it, null, null) }
+                if (existing == null) runBlocking {
+                    val current = store.load().pages.firstOrNull { it.id == page.id }
+                    if (current != null) { store.save(current.copy(trashedAt = 1)); store.remove(current.copy(trashedAt = 1)) }
+                }
+            }
+            report.put(JSONObject().put("source", JSONArray(listOf(page.width, page.height)))
+                .put("sourceSha256", page.fingerprint)
+                .put("runsSeconds", JSONArray(times))
+                .put("medianSeconds", times.sorted()[1])
+                .put("includes", "Compose action, decode, PNG, gallery publication, export metadata save, UI completion"))
+        }
+        val directory = java.io.File(context.filesDir, "native-validation").apply { mkdirs() }
+        java.io.File(directory, "ui-performance.json").writeText(JSONObject().put("cases", report).toString(2))
+    }
+
+    private fun TouchInjectionScope.imagePoint(x: Float, y: Float): Offset {
+        val scale = minOf(width / 900f, height / 1400f)
+        val imageWidth = 900 * scale
+        val imageHeight = 1400 * scale
+        return Offset((width - imageWidth) / 2 + x * imageWidth, (height - imageHeight) / 2 + y * imageHeight)
+    }
+}

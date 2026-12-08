@@ -1,0 +1,42 @@
+[
+  {
+    "orientation": 1,
+    "width": 120,
+    "height": 200
+  },
+  {
+    "orientation": 2,
+    "width": 120,
+    "height": 200
+  },
+  {
+    "orientation": 3,
+    "width": 120,
+    "height": 200
+  },
+  {
+    "orientation": 4,
+    "width": 120,
+    "height": 200
+  },
+  {
+    "orientation": 5,
+    "width": 200,
+    "height": 120
+  },
+  {
+    "orientation": 6,
+    "width": 200,
+    "height": 120
+  },
+  {
+    "orientation": 7,
+    "width": 200,
+    "height": 120
+  },
+  {
+    "orientation": 8,
+    "width": 200,
+    "height": 120
+  }
+]
