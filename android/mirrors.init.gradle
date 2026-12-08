@@ -1,0 +1,14 @@
+// Optional China mirrors for networks where Maven Central is unavailable.
+// ./gradlew --init-script mirrors.init.gradle assembleDebug
+gradle.beforeProject { project ->
+    project.buildscript.repositories {
+        maven { url = uri('https://maven.aliyun.com/repository/google') }
+        maven { url = uri('https://maven.aliyun.com/repository/public') }
+        maven { url = uri('https://mirrors.huaweicloud.com/repository/maven') }
+    }
+    project.repositories {
+        maven { url = uri('https://maven.aliyun.com/repository/google') }
+        maven { url = uri('https://maven.aliyun.com/repository/public') }
+        maven { url = uri('https://mirrors.huaweicloud.com/repository/maven') }
+    }
+}

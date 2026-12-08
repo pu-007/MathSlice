@@ -1,0 +1,11 @@
+node_modules/
+dist/
+artifacts/
+.vite/
+android/.gradle/
+android/local.properties
+android/captures/
+android/**/build/
+*.log
+__pycache__/
+releases/*.apk

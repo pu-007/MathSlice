@@ -1,0 +1,33 @@
+{
+  "name": "mathslice",
+  "version": "0.1.0",
+  "private": true,
+  "overrides": {
+    "tar": "8.1.5"
+  },
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "build": "npm run typecheck && vite build",
+    "preview": "vite preview --host 0.0.0.0",
+    "test:browser": "python -B tests/browser.py",
+    "test:quality": "python -B tests/quality.py",
+    "test:crop": "python -B tests/crop_browser.py",
+    "test:android": "python -B tests/android.py",
+    "test:android-sources": "python -B tests/android_sources.py",
+    "android:sync": "npm run build && cap sync android"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "9.1.1",
+    "typescript": "7.0.2",
+    "vite": "8.4.2",
+    "vitest": "5.1.2"
+  },
+  "dependencies": {
+    "@capacitor/android": "9.1.1",
+    "@capacitor/core": "9.1.1",
+    "fflate": "0.8.4"
+  }
+}
