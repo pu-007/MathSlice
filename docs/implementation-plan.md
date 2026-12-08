@@ -26,4 +26,4 @@
 
 ## 用户验收之后的顺序
 
-交付 v0.1.0 APK，暂停等待用户反馈。修复形成 0.1.x 补丁；反馈调整完成后再创建 Git 仓库、提交并推送到 https://github.com/pu-007/MathSlice 。之后进入 roadmap.md 中的 v0.2.0。不得抢先推送或提前加入 OCR 运行时。
+开发期间在本地 Git 仓库按阶段提交 v0.1.0 改动。交付 APK 后等待用户反馈；修复形成 0.1.x 补丁。用户测试和反馈修正完成后，另行安排推送到 https://github.com/pu-007/MathSlice ，然后再进入 roadmap.md 中的 v0.2.0。不得提前加入 OCR 运行时。

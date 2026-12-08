@@ -4,4 +4,4 @@
 
 Web 构建产物在 `../dist/`。构建方式见项目 README 与 docs/android-build.md，实际测试和待验证范围见 docs/test-report.md 与 docs/known-issues.md。
 
-当前等待用户手机反馈；修正后才创建 Git 仓库、提交并推送，再进入 v0.2.0 自动 Row。自动 Col 不在规划内，v0.3.0 为独立框选模式。
+当前基础版开发使用本地 Git 仓库并按阶段提交。APK 交付后等待用户手机反馈；根据反馈修正并另行安排远程推送，再进入 v0.2.0 自动 Row。自动 Col 不在规划内，v0.3.0 为独立框选模式。
