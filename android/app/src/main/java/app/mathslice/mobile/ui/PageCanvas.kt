@@ -35,8 +35,12 @@ import kotlin.math.roundToInt
 private const val ACCENT = 0xFFDA6A38
 private const val LINE = 0xFF087F72
 private const val LONG_PRESS_MS = 550L
-/** Two taps on the same row within this window delete it. */
-private const val DOUBLE_TAP_MS = 380L
+/**
+ * Two taps on the same row within this window delete it. Deliberately more forgiving than the
+ * system double-tap timeout: tapping a row has no other purpose, and correcting an over-eager
+ * automatic cut should not require a fast, precise double tap.
+ */
+private const val DOUBLE_TAP_MS = 650L
 
 private sealed interface Hit {
     data class Row(val id: String) : Hit
