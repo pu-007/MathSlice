@@ -39,6 +39,8 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     private val history = EditorHistory()
     private var previewJob: Job? = null
     private var taskJob: Job? = null
+    /** In-flight manifest save for the current page, awaited before page switches. */
+    private var saveJob: Job? = null
 
     init { reload() }
 
@@ -56,14 +58,36 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         }
     } }
 
+    /**
+     * Switches pages. A pending edit is flushed first instead of silently refusing the tap: the
+     * save is asynchronous, so "busy" is only true while the write is actually in flight.
+     */
     fun select(id: String) {
-        val state = mutable.value
-        if (state.busy != null || state.dirty || state.snapshot.selectedId == id) return
-        actions.cancelDetection()
-        mutable.update { it.copy(snapshot = it.snapshot.copy(selectedId = id)) }
-        syncHistory()
-        showPreview(id)
-        viewModelScope.launch { runCatching { actions.select(id) }.onFailure { fail("当前位置保存失败：${it.message}") } }
+        if (mutable.value.busy != null || mutable.value.snapshot.selectedId == id) return
+        whenPageReady {
+            if (mutable.value.snapshot.selectedId == id) return@whenPageReady
+            actions.cancelDetection()
+            mutable.update { it.copy(snapshot = it.snapshot.copy(selectedId = id)) }
+            syncHistory()
+            showPreview(id)
+            viewModelScope.launch { runCatching { actions.select(id) }.onFailure { fail("当前位置保存失败：${it.message}") } }
+        }
+    }
+
+    /**
+     * Runs [block] once the current page has no pending write. If the save keeps failing the user
+     * is told why, instead of the tap appearing to do nothing.
+     */
+    private fun whenPageReady(block: () -> Unit) {
+        if (!mutable.value.dirty) { block(); return }
+        taskJob = viewModelScope.launch {
+            saveJob?.join()
+            if (mutable.value.dirty) {
+                fail("当前编辑尚未保存，请先重试保存")
+                return@launch
+            }
+            block()
+        }
     }
 
     fun navigate(delta: Int) {
@@ -99,7 +123,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun persist(page: Page) {
-        viewModelScope.launch {
+        saveJob = viewModelScope.launch {
             try {
                 actions.save(page)
                 mutable.update { state ->
@@ -294,15 +318,18 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
 
     fun archive() {
         val page = mutable.value.page ?: return
-        if (mutable.value.dirty) return
-        task("移入回收站…") {
-            val changed = actions.archive(page, automatic = false)
-            replace(changed)
-            val next = mutable.value.active.firstOrNull()?.id
-            mutable.update { it.copy(snapshot = it.snapshot.copy(selectedId = next)) }
-            showPreview(next); syncHistory()
-            requestSourceTrash?.invoke(changed, true, true)
-            tell("已移入应用回收站")
+        if (mutable.value.busy != null) return
+        whenPageReady {
+            if (mutable.value.page?.id != page.id) return@whenPageReady
+            task("移入回收站…") {
+                val changed = actions.archive(page, automatic = false)
+                replace(changed)
+                val next = mutable.value.active.firstOrNull()?.id
+                mutable.update { it.copy(snapshot = it.snapshot.copy(selectedId = next)) }
+                showPreview(next); syncHistory()
+                requestSourceTrash?.invoke(changed, true, true)
+                tell("已移入应用回收站")
+            }
         }
     }
 
@@ -325,7 +352,11 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun delete(page: Page) = task("删除应用副本…") {
+    /**
+     * Deleting from the trash must work even while another page holds an unsaved edit; unlike page
+     * switching this never needs the current page to be saved first.
+     */
+    fun delete(page: Page) = task("删除应用副本…", allowDirty = true) {
         // Keyed by id and re-read inside the actions layer, so a stale copy (for example one that
         // was archived a moment earlier) can never resurrect a removed row.
         if (mutable.value.snapshot.pages.none { it.id == page.id }) {
@@ -455,10 +486,10 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
 
     fun cancelTask() { actions.cancelDetection(); taskJob?.cancel() }
 
-    private fun task(label: String, action: suspend () -> Unit) {
+    private fun task(label: String, allowDirty: Boolean = false, action: suspend () -> Unit) {
         val state = mutable.value
         if (state.busy != null || state.loading) return
-        if (state.dirty) { fail("编辑尚未保存，请先重试保存"); return }
+        if (state.dirty && !allowDirty) { fail("编辑尚未保存，请先重试保存"); return }
         mutable.update { it.copy(busy = label) }
         taskJob = viewModelScope.launch {
             try {

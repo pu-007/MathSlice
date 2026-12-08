@@ -171,6 +171,33 @@ class ArchiveLifecycleTest {
         assertNull("恢复后不应仍在回收站", openPage(page.id).trashedAt)
     }
 
+    @Test fun switchingPagesWhileASaveIsPendingStillMoves() {
+        val first = importAndSelect(publishImage("MathSliceSaveA-${System.nanoTime()}.png"))
+        val second = importAndSelect(publishImage("MathSliceSaveB-${System.nanoTime()}.png"))
+        // Edit then immediately tap the other page: the pending save must not swallow the tap.
+        compose.runOnIdle { model.addCut(true) }
+        compose.runOnIdle { model.select(first.id) }
+        compose.waitUntil(20000) { model.state.value.busy == null && model.state.value.page?.id == first.id }
+        assertEquals("有未保存编辑时切换页面也必须生效", first.id, model.state.value.page?.id)
+        // The edit must still be on the page it was made on, and saved.
+        val stored = openPage(second.id)
+        assertNotEquals("编辑必须写入磁盘", 3, stored.edit.rows.size)
+    }
+
+    @Test fun deletingFromTrashWorksWhileAnotherPageIsDirty() {
+        val page = importAndSelect(publishImage("MathSliceDirtyDelete-${System.nanoTime()}.png"))
+        compose.runOnIdle { model.archive() }
+        compose.waitUntil(20000) { model.state.value.busy == null && openPage(page.id).trashedAt != null }
+        val other = importAndSelect(publishImage("MathSliceDirtyDeleteB-${System.nanoTime()}.png"))
+        // Make the current page dirty, then delete the trashed one: must not be blocked.
+        compose.runOnIdle { model.addCut(true) }
+        compose.waitUntil(20000) { model.state.value.dirty }
+        compose.runOnIdle { model.delete(openPage(page.id)) }
+        compose.waitUntil(20000) { pages().none { it.id == page.id } }
+        assertNull("回收站删除不应被未保存编辑阻塞", pages().firstOrNull { it.id == page.id })
+        assertNotNull("当前页面应保持存在", pages().firstOrNull { it.id == other.id })
+    }
+
     @Test fun archiveFailureDoesNotLeaveBusyOrCrash() {
         val page = importAndSelect(publishImage("MathSliceArchiveSafe-${System.nanoTime()}.png"))
         // Archiving twice must be a no-op the second time, not an exception.
