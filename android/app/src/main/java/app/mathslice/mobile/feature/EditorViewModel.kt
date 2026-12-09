@@ -674,8 +674,12 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                                 withContext(NonCancellable) {
                                     actions.save(changed)
                                     replace(changed)
-                                    val snapshot = AutoRowsSnapshot(target.id, target.edit, suggested)
-                                    mutable.update { state -> state.copy(autoRowsBatch = if (applied == 0) listOf(snapshot) else state.autoRowsBatch + snapshot, autoRows = null) }
+                                    mutable.update { state ->
+                                        val previous = state.autoRowsBatch.firstOrNull { it.pageId == target.id }
+                                        val snapshot = AutoRowsSnapshot(target.id, previous?.edit ?: target.edit, suggested)
+                                        val batch = state.autoRowsBatch.filterNot { it.pageId == target.id } + snapshot
+                                        state.copy(autoRowsBatch = batch, autoRows = null)
+                                    }
                                     applied++
                                     syncHistory()
                                 }
