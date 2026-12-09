@@ -1,11 +1,5 @@
 package app.mathslice.mobile.ui
 
-import android.app.Activity
-import android.provider.MediaStore
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.IntentSenderRequest
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -17,22 +11,25 @@ import androidx.compose.ui.unit.dp
 import app.mathslice.mobile.feature.DeletePrompt
 import app.mathslice.mobile.feature.EditorViewModel
 
-/** Asks the user before removing successfully imported source files. */
+/**
+ * First-run choice for what happens to gallery originals.
+ *
+ * This dialog only records the preference. It must never delete anything: deletion happens later,
+ * once a page's slices have all been exported. The old version launched a system delete request
+ * from this button, which removed the original the moment the user answered.
+ */
 @Composable
 fun DeleteSourceDialog(model: EditorViewModel, prompt: DeletePrompt) {
-    val context = LocalContext.current
-    val deleteMedia = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
-        if (result.resultCode == Activity.RESULT_OK) model.answerDeletePrompt(true, true)
-        else model.answerDeletePrompt(false)
-    }
     AlertDialog(
-        onDismissRequest = model::dismissIntake,
-        title = { Text("删除相册原图？") },
+        onDismissRequest = { model.answerDeletePrompt(false) },
+        title = { Text("导出后如何处理相册原图？") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("已导入 ${prompt.importedPages} 页。只处理这次从相册选择的图片，分享进来的文件不受影响。这次选择会被记住，之后可在设置中更改。")
+                Text("已导入 ${prompt.importedPages} 页。这里只是设置偏好，不会现在删除任何文件。")
+                Text("选择「全部导出后删除」后，当这一页的所有切片都成功导出，应用会请求系统把这次从相册选择的原图移入回收站。分享进来的文件不受影响。")
+                Text("之后可在设置中随时修改。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (prompt.deletable.isNotEmpty()) {
-                    Text("可请求删除：", style = MaterialTheme.typography.titleSmall)
+                    Text("可删除的相册原图：", style = MaterialTheme.typography.titleSmall)
                     prompt.deletable.forEach { info ->
                         Text(
                             "${info.displayName} · ${info.sizeLabel}",
@@ -43,7 +40,7 @@ fun DeleteSourceDialog(model: EditorViewModel, prompt: DeletePrompt) {
                     }
                 }
                 if (prompt.blocked.isNotEmpty()) {
-                    Text("无法删除：", style = MaterialTheme.typography.titleSmall)
+                    Text("只能保留（无法删除）：", style = MaterialTheme.typography.titleSmall)
                     prompt.blocked.forEach { info ->
                         Text(
                             "${info.displayName} · ${info.deleteBlockedReason ?: "来源不允许删除"}",
@@ -54,33 +51,13 @@ fun DeleteSourceDialog(model: EditorViewModel, prompt: DeletePrompt) {
                         )
                     }
                 }
-                if (!prompt.canOffer) {
-                    Text("没有可删除的来源文件，原文件保持不变。", style = MaterialTheme.typography.bodySmall)
-                }
             }
         },
         confirmButton = {
-            TextButton(onClick = {
-                val media = prompt.deletable.mapNotNull { it.mediaUri }.distinct()
-                if (media.isEmpty()) model.answerDeletePrompt(true)
-                else {
-                    val request = runCatching { MediaStore.createDeleteRequest(context.contentResolver, media) }.getOrNull()
-                    if (request == null) model.answerDeletePrompt(true)
-                    else deleteMedia.launch(IntentSenderRequest.Builder(request.intentSender).build())
-                }
-            }, enabled = prompt.canOffer) { Text("删除源文件") }
+            TextButton(onClick = { model.answerDeletePrompt(true) }, enabled = prompt.canOffer) { Text("全部导出后删除") }
         },
-        dismissButton = { TextButton(onClick = { model.answerDeletePrompt(false) }) { Text("保留源文件") } }
-    )
-}
-
-/** Failure notice for sources that could not be deleted; the imported pages are unaffected. */
-@Composable
-fun SourceDeleteErrorDialog(model: EditorViewModel, message: String) {
-    AlertDialog(
-        onDismissRequest = model::dismissIntake,
-        title = { Text("源文件未全部删除") },
-        text = { Text("$message\n\n已导入的页面不受影响。") },
-        confirmButton = { TextButton(onClick = model::dismissIntake) { Text("知道了") } }
+        dismissButton = {
+            TextButton(onClick = { model.answerDeletePrompt(false) }) { Text("始终保留") }
+        }
     )
 }

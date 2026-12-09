@@ -1,18 +1,25 @@
 package app.mathslice.mobile.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.mathslice.mobile.core.model.EditMode
 import app.mathslice.mobile.core.model.Geometry
@@ -132,41 +139,91 @@ private fun EditRow(model: EditorViewModel, state: EditorUiState, page: Page, se
 
 @Composable
 private fun ActionRow(model: EditorViewModel, state: EditorUiState, page: Page, session: EditorSession) {
-    val compact = isCompactHeight(LocalConfiguration.current)
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         if (page.edit.mode == EditMode.GRID) {
             AddRowButton(
-                label = if (compact) "横线" else "加横线",
+                label = "加行",
                 enabled = state.enabled,
                 onClick = { model.addCut(true) },
                 onLongClick = { model.detectRows() }
             )
-            OutlinedButton(
-                onClick = { model.addCut(false) },
-                enabled = state.enabled,
-                modifier = Modifier.heightIn(min = 48.dp).testTag("addCol")
-            ) { Text("加列") }
+            CompactButton("加列", "addCol", state.enabled, Modifier.weight(1f)) { model.addCut(false) }
+            CompactButton("清行", "clearRows", state.enabled && page.edit.rows.isNotEmpty(), Modifier.weight(1f)) { model.clearRows() }
+            CompactButton("清列", "clearCols", state.enabled && page.edit.cols.isNotEmpty(), Modifier.weight(1f)) { model.clearCols() }
         } else {
             OutlinedButton(
                 onClick = session::toggleDrawBox,
                 enabled = state.enabled,
                 modifier = Modifier.heightIn(min = 48.dp).weight(1f).testTag("drawBox")
-            ) { Text(if (session.tool == CanvasTool.DRAW_BOX) "完成画框" else "画新框") }
+            ) { Text(if (session.tool == CanvasTool.DRAW_BOX) "完成画框" else "画新框", maxLines = 1) }
         }
-        Spacer(Modifier.weight(1f))
-        // Long-press exports every page in the queue at once.
-        Box(Modifier.combinedClickable(
+        ExportButton(
             enabled = state.enabled && !state.dirty,
-            onClickLabel = "导出本页",
-            onLongClickLabel = "导出全部队列",
-            onClick = { model.export() },
-            onLongClick = { model.exportQueue() }
-        )) {
-            Button(
-                onClick = { model.export() },
-                enabled = state.enabled && !state.dirty && Geometry.regions(page.edit).any { !it.excluded },
-                modifier = Modifier.heightIn(min = 48.dp).testTag("exportAll")
-            ) { Text("导出") }
+            canExport = Geometry.regions(page.edit).any { !it.excluded },
+            modifier = Modifier.weight(1f),
+            onTap = { model.export() },
+            onLongPress = { model.exportQueue() }
+        )
+    }
+}
+
+/** A small outlined action that never wraps its label, so a narrow row stays on one line. */
+@Composable
+private fun CompactButton(label: String, tag: String, enabled: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+        modifier = modifier.heightIn(min = 48.dp).testTag(tag)
+    ) { Text(label, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip) }
+}
+
+/** A filled action button whose long-press is detected from pointer timing, not onLongClick. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ExportButton(
+    enabled: Boolean,
+    canExport: Boolean,
+    modifier: Modifier = Modifier,
+    onTap: () -> Unit,
+    onLongPress: () -> Unit
+) {
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.primary,
+        contentColor = MaterialTheme.colorScheme.onPrimary,
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .testTag("exportAll")
+            .pointerInput(enabled, canExport) {
+                if (!enabled) return@pointerInput
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    var longPressFired = false
+                    var released = false
+                    while (!released) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        val held = change.uptimeMillis - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis
+                        if (held && (change.position - down.position).getDistance() > 24.dp.toPx()) { released = true; break }
+                        if (held && !longPressFired) {
+                            longPressFired = true
+                            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                            onLongPress()
+                            change.consume()
+                        }
+                        if (!change.pressed) {
+                            if (!longPressFired && canExport) onTap()
+                            released = true
+                        }
+                        if (!longPressFired) change.consume()
+                    }
+                }
+            }
+    ) {
+        Box(Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+            Text("导出", style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
         }
     }
 }
@@ -206,24 +263,23 @@ private fun RotateButton(glyph: String, description: String, tag: String, enable
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AddRowButton(label: String, enabled: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
-    Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.primaryContainer,
-        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+    Box(
+        contentAlignment = Alignment.Center,
         modifier = Modifier
             .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .background(MaterialTheme.colorScheme.primaryContainer)
             .testTag("addRow")
             .combinedClickable(
                 enabled = enabled,
-                onLongClickLabel = "自动横线建议",
+                onLongClickLabel = "自动行建议",
                 onLongClick = onLongClick,
-                onClickLabel = "加一条横线",
+                onClickLabel = "加一条行线",
                 onClick = onClick
             )
     ) {
-        Box(Modifier.padding(horizontal = 18.dp), contentAlignment = Alignment.Center) {
-            Text(label, style = MaterialTheme.typography.labelLarge)
-        }
+        Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer,
+            modifier = Modifier.padding(horizontal = 18.dp))
     }
 }
 
@@ -232,9 +288,10 @@ private fun NavigationRow(model: EditorViewModel, state: EditorUiState, host: Ed
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         TextButton(onClick = model::undo, enabled = state.enabled && state.canUndo, modifier = Modifier.heightIn(min = 44.dp)) { Text("撤销") }
         TextButton(onClick = model::redo, enabled = state.enabled && state.canRedo, modifier = Modifier.heightIn(min = 44.dp)) { Text("重做") }
+        TextButton(onClick = { model.deletePage() }, enabled = state.enabled && !state.dirty, modifier = Modifier.heightIn(min = 44.dp).testTag("deletePage")) { Text("删除") }
         // Page switching is a swipe on the canvas or a tap on a thumbnail; no arrows needed.
         Spacer(Modifier.weight(1f))
-        TextButton(onClick = { openSheet(Sheet.REGIONS) }, enabled = state.enabled, modifier = Modifier.heightIn(min = 44.dp)) { Text("区域") }
+        TextButton(onClick = model::detectQueue, enabled = state.enabled && !state.dirty, modifier = Modifier.heightIn(min = 44.dp).testTag("detectQueue")) { Text("全识别") }
         TextButton(onClick = host.importImages, enabled = state.enabled, modifier = Modifier.heightIn(min = 44.dp)) { Text("导入") }
     }
 }

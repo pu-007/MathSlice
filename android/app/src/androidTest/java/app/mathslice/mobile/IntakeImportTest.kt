@@ -126,28 +126,30 @@ class IntakeImportTest {
         assertEquals("重复导入应被指纹去重", before, model.state.value.snapshot.pages.size)
     }
 
-    @Test fun deletePromptOnlyOffersSourcesWithWriteAccess() {
+    @Test fun answeringPromptNeverDeletesTheOriginal() {
         val uri = publish("a-src.webp", "MathSliceTestIntake-delete.webp", "image/webp")
         val pages = importAndWait(listOf(uri))
         created += pages
         assertEquals(1, pages.size)
-        // MediaStore downloads created by the app allow write access, so the prompt appears.
         val prompt = model.state.value.intake.prompt
-        requireNotNull(prompt) { "导入后应询问是否删除源文件" }
+        requireNotNull(prompt) { "首次导入应询问相册原图处理方式" }
         assertTrue(prompt.importedPages >= 1)
-        assertTrue(prompt.blocked.isEmpty() == prompt.canOffer)
-        compose.runOnIdle { model.deleteImportedSources(false) }
+        // Choosing "delete after export" must only save the preference, never remove the file now.
+        compose.runOnIdle { model.answerDeletePrompt(true) }
         compose.waitUntil { model.state.value.intake.prompt == null }
-        // Choosing "keep" must leave the source untouched.
-        assertNotNull(context.contentResolver.openInputStream(uri)?.use { true })
+        compose.waitUntil { model.state.value.preferences.deleteSource }
+        assertTrue("选择删除时也必须保留源文件直到导出完成", model.state.value.preferences.deleteSource)
+        assertNotNull("回答询问不应删除源文件", context.contentResolver.openInputStream(uri)?.use { true })
     }
 
-    @Test fun cancelledDeleteReasonIsReportedNotThrown() {
+    @Test fun keepingSourcesLeavesThemOnDisk() {
         val uri = publish("a-src.webp", "MathSliceTestIntake-keep.webp", "image/webp")
         val pages = importAndWait(listOf(uri))
         created += pages
-        compose.runOnIdle { model.deleteImportedSources(false) }
+        compose.runOnIdle { model.answerDeletePrompt(false) }
         compose.waitUntil { model.state.value.intake.prompt == null }
+        compose.waitUntil { !model.state.value.preferences.deleteSource }
         assertEquals(1, pages.size)
+        assertNotNull(context.contentResolver.openInputStream(uri)?.use { true })
     }
 }

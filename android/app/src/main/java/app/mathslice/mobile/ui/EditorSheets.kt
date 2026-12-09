@@ -39,39 +39,11 @@ fun EditorSheet(
             Text(sheet.title, style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.height(12.dp))
             when (sheet) {
-                Sheet.REGIONS -> RegionsSheet(model, state, close)
                 Sheet.TRASH -> TrashSheet(model, state, close)
                 Sheet.MODELS -> ModelsSheet(model, state, close)
                 Sheet.SETTINGS -> SettingsSheet(model, state, host, close, openSheet)
             }
             Spacer(Modifier.height(24.dp))
-        }
-    }
-}
-
-@Composable
-private fun RegionsSheet(model: EditorViewModel, state: EditorUiState, close: () -> Unit) {
-    val page = state.page ?: return
-    Text("可点按画布或在下方操作每个区域。", style = MaterialTheme.typography.bodySmall)
-    Geometry.regions(page.edit).forEach { region: Region ->
-        Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(region.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-            TextButton(onClick = { model.toggle(region.id) }, enabled = state.enabled) { Text(if (region.excluded) "恢复" else "忽略") }
-            TextButton(onClick = { model.export(region.id) }, enabled = state.enabled && !region.excluded && !state.dirty) { Text("导出") }
-        }
-    }
-    if (page.exports.isNotEmpty()) {
-        HorizontalDivider()
-        Text("最近导出${if (page.exportRevision != page.revision) "（编辑前）" else ""}", Modifier.padding(vertical = 12.dp), style = MaterialTheme.typography.titleSmall)
-        page.exports.forEach { result ->
-            Text(
-                if (result.uri != null) "已保存 · ${result.name}" else "失败 · ${result.error}",
-                Modifier.padding(vertical = 2.dp), style = MaterialTheme.typography.bodySmall,
-                maxLines = 2, overflow = TextOverflow.Ellipsis
-            )
-        }
-        if (page.exportRevision == page.revision && page.exports.any { it.error != null }) {
-            Action("重试失败区域", state.enabled && !state.dirty) { close(); model.export(failedOnly = true) }
         }
     }
 }

@@ -27,12 +27,37 @@ class GeometryTest {
         val allIgnored = Geometry.toggle(oneIgnored, Geometry.regions(edit).last().id)
         assertTrue(Geometry.regions(Geometry.deleteCut(allIgnored, edit.rows.single().id)).single().excluded)
     }
-    @Test fun cutCannotCrossNeighborAndIdentitySurvivesDrag() {
+    @Test fun cutDragStaysOrderedAndKeepsRegionIdentity() {
         val edit = Geometry.defaults(3)
-        val moved = Geometry.moveCut(edit, edit.rows[1].id, true, 2f, 1800)
+        // A small drag that does not cross a neighbour keeps the order and the region ids.
+        val moved = Geometry.moveCut(edit, edit.rows[1].id, true, edit.rows[1].position + .02f, 1800)
         assertTrue(moved.rows[1].position < moved.rows[2].position)
         assertEquals(edit.rows.map { it.id }, moved.rows.map { it.id })
         assertEquals(Geometry.regions(edit).map { it.id }, Geometry.regions(moved).map { it.id })
+        // A hard drag to the very edge crosses the last neighbour and takes the last slot; the
+        // neighbour it passed keeps its own position. The edit stays valid instead of failing.
+        val flung = Geometry.moveCut(edit, edit.rows[1].id, true, 2f, 1800)
+        assertEquals(edit.rows[2].position, flung.rows[1].position, .00001f)
+        assertEquals(edit.rows[1].id, flung.rows.last().id)
+        Geometry.validate(Page(name = "p", width = 1200, height = 1800, fingerprint = "x", edit = flung))
+    }
+    @Test fun cutCanDragPastNeighborWithoutMovingIt() {
+        val edit = Geometry.defaults(3)
+        val neighbour = edit.rows[2]
+        // Drag the first row down past the middle row.
+        val moved = Geometry.moveCut(edit, edit.rows[0].id, true, edit.rows[1].position + .1f, 1800)
+        assertEquals("邻居位置不变", neighbour.position, moved.rows.single { it.id == neighbour.id }.position, .00001f)
+        assertEquals("被拖动的线越过邻线", 3, moved.rows.size)
+        Geometry.validate(Page(name = "p", width = 1200, height = 1800, fingerprint = "x", edit = moved))
+    }
+    @Test fun clearCutsRemovesOnlyOneAxis() {
+        val edit = Geometry.defaults(2).copy(cols = listOf(Cut("c", .5f)))
+        val noRows = Geometry.clearCuts(edit, true)
+        assertTrue(noRows.rows.isEmpty())
+        assertEquals(listOf("c"), noRows.cols.map { it.id })
+        val noCols = Geometry.clearCuts(edit, false)
+        assertTrue(noCols.cols.isEmpty())
+        assertEquals(2, noCols.rows.size)
     }
     @Test fun cutCountAndSpacingAreBounded() {
         var edit = Edit()

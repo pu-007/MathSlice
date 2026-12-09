@@ -110,6 +110,15 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         val state = mutable.value
         val page = state.page ?: return
         if (state.busy != null || edit == page.edit) return
+        commitEdit(page, edit, remember)
+    }
+
+    /**
+     * Applies an edit without the "busy" guard. Used by background tasks (automatic rows) that run
+     * while a task is in flight; the task still owns the busy state, so the guard must not drop it.
+     */
+    private fun commitEdit(page: Page, edit: Edit, remember: Boolean) {
+        if (edit == page.edit) return
         val changed = page.copy(edit = edit, revision = page.revision + 1)
         try {
             Geometry.validate(changed)
@@ -144,6 +153,8 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun jumpHistory(undo: Boolean) {
         if (mutable.value.busy != null) return
+        // A queue-wide automatic detection is undone as one step before the per-page history.
+        if (undo && mutable.value.autoRowsBatch.isNotEmpty()) { undoAutoRowsBatch(); return }
         val page = mutable.value.page ?: return
         val history = history.peek(page.id) ?: return
         val edit = if (undo) history.undo(page.edit) else history.redo(page.edit)
@@ -163,6 +174,12 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun deleteCut(id: String) { mutable.value.page?.let { edit(Geometry.deleteCut(it.edit, id)) } }
+
+    /** One tap removes every horizontal line; the vertical lines stay. */
+    fun clearRows() { mutable.value.page?.let { edit(Geometry.clearCuts(it.edit, true)) } }
+
+    /** One tap removes every vertical line; the horizontal lines stay. */
+    fun clearCols() { mutable.value.page?.let { edit(Geometry.clearCuts(it.edit, false)) } }
 
     fun addBox(bounds: Bounds) { mutable.value.page?.let { edit(Geometry.addBox(it.edit, bounds)) } }
 
@@ -258,8 +275,8 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         val parts = mutableListOf("已导入 ${result.importedCount} 张")
         if (result.failures.isNotEmpty()) parts += result.failures.joinToString("；")
         tell(parts.joinToString("；"))
-        // Shared files are never deleted and never prompt. Gallery picks follow the saved setting,
-        // and the user is only asked the very first time.
+        // Shared files never prompt. Gallery picks ask once for the preference; the original is
+        // only deleted later, after a successful export, never at import time.
         if (!offerDelete || result.importedCount == 0) return
         val preferences = mutable.value.preferences
         if (!preferences.deleteSourceAsked) {
@@ -269,55 +286,36 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                 importedPages = result.importedCount
             )
             if (prompt.total > 0) mutable.update { it.copy(intake = IntakeUiState(prompt = prompt)) }
-            return
         }
-        if (preferences.deleteSource) deleteSources(result.sources.filter { it.deletable && it.mediaUri != null })
     }
 
     /**
-     * Removes the gallery originals through the system confirmation dialog. The answer is stored
-     * for next time, so the toast or the settings switch decides future imports.
+     * Asks the system to delete the gallery originals of [pages] after they were fully exported.
+     * Only runs when the user opted in; shared pages and pages without a gallery URI are skipped.
      */
-    private fun deleteSources(sources: List<SourceInfo>) {
-        val media = sources.mapNotNull { it.mediaUri }.distinct().map { it.toString() }
+    private fun deleteAfterExport(pages: List<Page>) {
+        if (!mutable.value.preferences.deleteSource) return
+        val media = pages.filterNot { it.shared }.mapNotNull { it.mediaUri }.distinct()
         if (media.isEmpty() || requestSourceDelete == null) return
-        mutable.update { it.copy(busy = "删除源文件…") }
         requestSourceDelete?.invoke(media, { deleted ->
-            viewModelScope.launch {
-                runCatching { mutable.value.preferences.copy(deleteSourceAsked = true, deleteSource = deleted).let { actions.savePreferences(it); mutable.update { s -> s.copy(preferences = it) } } }
-                mutable.update { it.copy(busy = null) }
-                tell(if (deleted) "已删除源文件" else "已保留源文件，可在设置中更改")
-            }
+            if (!deleted) viewModelScope.launch { tell("未删除相册原图，可在设置中更改") }
         })
     }
 
     /** Set by the Activity: asks the system to delete [media] and reports whether it happened. */
     var requestSourceDelete: ((List<String>, (Boolean) -> Unit) -> Unit)? = null
 
-    /** Answer to the first-run prompt; the choice is remembered in preferences. */
+    /**
+     * Answer to the first-run prompt. Only the preference is stored here; no file is touched.
+     * Gallery originals are removed later, and only after a page has been fully exported.
+     */
     fun answerDeletePrompt(remove: Boolean, mediaDeleted: Boolean = false) {
         viewModelScope.launch {
             val updated = mutable.value.preferences.copy(deleteSourceAsked = true, deleteSource = remove)
             runCatching { actions.savePreferences(updated); mutable.update { it.copy(preferences = updated) } }
         }
-        deleteImportedSources(remove, mediaDeleted)
-    }
-
-    fun deleteImportedSources(remove: Boolean, mediaDeleted: Boolean = false) {
-        val prompt = mutable.value.intake.prompt ?: return
-        if (!remove) { mutable.update { it.copy(intake = IntakeUiState()) }; return }
-        viewModelScope.launch {
-            val errors = mutableListOf<String>()
-            prompt.deletable.forEach { info ->
-                if (info.mediaUri == null) {
-                    intake.deleteSource(info)?.let { reason -> errors += "${info.displayName}：$reason" }
-                } else if (!mediaDeleted) {
-                    errors += "${info.displayName}：未获得系统删除授权"
-                }
-            }
-            mutable.update { it.copy(intake = IntakeUiState(deleteError = errors.joinToString("；").ifEmpty { null })) }
-            tell(if (errors.isEmpty()) "已删除 ${prompt.deletable.size} 个源文件" else "部分源文件保留：${errors.joinToString("；")}")
-        }
+        mutable.update { it.copy(intake = IntakeUiState()) }
+        tell(if (remove) "已设置：全部导出后删除相册原图" else "已设置：始终保留相册原图")
     }
 
     /** Shares arrive as a single intent; the Activity forwards every URI here. */
@@ -346,6 +344,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         task("导出全部队列…") {
             var saved = 0
             var failed = 0
+            val done = mutableListOf<Page>()
             pages.forEachIndexed { index, item ->
                 mutable.update { it.copy(busy = "导出 ${index + 1}/${pages.size}…") }
                 val regions = Geometry.regions(item.edit).filterNot { it.excluded }
@@ -353,11 +352,22 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                 val outcome = actions.export(item, regions, onResult = { }) { _, _ -> }
                 val entries = if (item.exportRevision == item.revision) item.exports.map { old -> outcome.entries.firstOrNull { it.id == old.id } ?: old } else outcome.entries
                 val changed = item.copy(exports = entries, exportRevision = item.revision)
-                runCatching { actions.save(changed); replace(changed) }
+                runCatching { actions.save(changed); replace(changed); done += changed }
                 saved += outcome.saved
                 failed += outcome.failed
             }
-            tell("已导出 $saved 张到 Pictures/MathSlice" + if (failed > 0) "；$failed 张失败" else "")
+            // After a queue export the whole queue is cleared: every page moves to the app recycle
+            // bin (so it is traceable there) and the screen returns to the home/empty state. Only the
+            // pages that actually exported are reported to the system for original deletion.
+            if (pages.isNotEmpty()) {
+                val archived = pages.map { actions.archive(it, automatic = false) }
+                archived.forEach { replace(it); history.drop(it.id) }
+                mutable.update { it.copy(snapshot = it.snapshot.copy(selectedId = null), preview = null) }
+                syncHistory()
+                runCatching { actions.select(null) }
+                deleteAfterExport(done)
+            }
+            tell("已导出 $saved 张到 Pictures/MathSlice，队列已清空，可在回收站查看" + if (failed > 0) "；$failed 张失败" else "")
         }
     }
 
@@ -379,7 +389,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
             val page = snapshot.copy(exports = all, exportRevision = snapshot.revision)
             actions.save(page); replace(page)
             tell("已保存 ${outcome.saved} 张到 Pictures/MathSlice" + if (outcome.failed > 0) "；${outcome.failed} 张失败，可在导出记录重试" else "")
-            maybeArchive(page)
+            if (maybeArchive(page)) deleteAfterExport(listOf(page))
         }
     }
 
@@ -392,12 +402,14 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         runCatching { actions.save(changed); replace(changed) }
     }
 
-    private suspend fun maybeArchive(page: Page) {
+    /** Returns true when every kept region of [page] has a successful export. */
+    private suspend fun maybeArchive(page: Page): Boolean {
         val kept = Geometry.regions(page.edit).filterNot { it.excluded }
-        if (kept.isEmpty() || !kept.all { region -> page.exports.any { it.id == region.id && it.uri != null && it.error == null } }) return
-        // Fully exported: the page leaves the queue on its own. The original is never touched here.
+        if (kept.isEmpty() || !kept.all { region -> page.exports.any { it.id == region.id && it.uri != null && it.error == null } }) return false
+        // Fully exported: the page leaves the queue on its own.
         leaveQueue(page)
         tell("已全部导出到 Pictures/MathSlice，已移出队列")
+        return true
     }
 
     /** Moves a page to the app trash and, if it was selected, selects its neighbour instead. */
@@ -448,24 +460,64 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    /** Home button: empties the queue. Shared pages are removed, gallery picks go to the recycle bin. */
+    /**
+     * Home button / back gesture: empties the queue. This only clears the queue: every page's app
+     * copy is released, nothing is deleted from the gallery and nothing enters the recycle bin
+     * (only "删除" does that). The caller has already confirmed, so an unsaved edit does not block it.
+     */
     fun clearQueue() {
         if (mutable.value.active.isEmpty() || mutable.value.busy != null) return
-        whenPageReady {
-            task("清空队列…") {
-                val pages = mutable.value.active
-                val shared = pages.filter { it.shared }
-                val gallery = pages.filterNot { it.shared }
-                shared.forEach { actions.delete(it.id); history.drop(it.id) }
-                gallery.forEach { actions.archive(it, automatic = false) }
-                removeFromUi(pages.map { it.id }.toSet())
-                tell("已清空队列")
-            }
+        task("清空队列…", allowDirty = true) {
+            val ids = mutable.value.active.map { it.id }
+            ids.forEach { id -> actions.delete(id); history.drop(id) }
+            removeFromUi(ids.toSet())
+            tell("已清空队列")
         }
     }
 
     /** Compatibility alias: instrumented tests and older callers use archive() for the ✕ action. */
     fun archive() = deletePage()
+
+    /** Enters or leaves multi-select mode for removing pages from the queue. */
+    fun toggleSelecting() {
+        mutable.update { state ->
+            if (state.selecting) state.copy(selecting = false, selection = emptySet())
+            else state.copy(selecting = true, selection = state.page?.id?.let { setOf(it) } ?: emptySet())
+        }
+    }
+
+    /** Toggles one page in the current multi-selection. */
+    fun toggleSelection(id: String) {
+        mutable.update { state ->
+            state.copy(selection = if (id in state.selection) state.selection - id else state.selection + id)
+        }
+    }
+
+    /** Selects every queued page, or clears the selection when all are already selected. */
+    fun toggleSelectAll() {
+        mutable.update { state ->
+            val all = state.active.map { it.id }.toSet()
+            state.copy(selection = if (state.selection.containsAll(all)) emptySet() else all)
+        }
+    }
+
+    /**
+     * Bulk-removes the selected pages from the queue only. The app copy is deleted, but the album
+     * original is never touched: this is "remove from queue", not "delete from the gallery".
+     */
+    fun removeSelectedFromQueue() {
+        val ids = mutable.value.selection
+        if (ids.isEmpty() || mutable.value.busy != null) return
+        task("移出队列…", allowDirty = true) {
+            ids.forEach { id ->
+                actions.delete(id)
+                history.drop(id)
+            }
+            removeFromUi(ids)
+            mutable.update { it.copy(selecting = false, selection = emptySet()) }
+            tell("已把 ${ids.size} 张移出队列")
+        }
+    }
 
     /** Drops [ids] from the visible queue and selects the next live page. */
     private fun removeFromUi(ids: Set<String>) {
@@ -564,9 +616,71 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     private fun applyAutoRows(page: Page, result: RowSuggestion) {
         val rows = Geometry.withSuggestedRows(page.edit, result.rows, merge = false, page.width, page.height).rows
         if (rows.isEmpty()) { tell("未找到可靠的切分点，保留当前切线"); return }
+        if (rows.size == page.edit.rows.size && rows.map { it.position } == page.edit.rows.map { it.position }) {
+            tell("自动建议与当前切线一致，未做改动")
+            return
+        }
         mutable.update { it.copy(autoRows = AutoRowsUndo(page.id, page.edit)) }
-        edit(page.edit.copy(rows = rows))
-        tell("自动生成 ${rows.size} 条横线，请检查并调整，可一键恢复")
+        // Runs inside the detection task, so it must bypass the busy guard to actually apply.
+        commitEdit(page, page.edit.copy(rows = rows), remember = true)
+        tell("自动生成 ${rows.size} 条行线，请检查并调整，可一键恢复")
+    }
+
+    /**
+     * Runs automatic row detection on every page in the queue. Each page's previous edit is kept
+     * so a single Undo restores all of them at once.
+     */
+    fun detectQueue() {
+        if (mutable.value.dirty) { fail("编辑尚未保存，请重试保存后再识别"); return }
+        val detectorReady = mutable.value.models.any { it.spec.key == mutable.value.selectedModel.detectorKey && it.available }
+        if (!detectorReady) { fail("全识别需要先下载检测模型：打开「模型」下载后可离线使用"); return }
+        val targets = mutable.value.active
+        if (targets.isEmpty()) { tell("队列是空的"); return }
+        task("准备检测模型…") {
+            val snapshots = mutableListOf<AutoRowsSnapshot>()
+            var applied = 0
+            targets.forEachIndexed { index, item ->
+                currentPage(item.id)?.let { target ->
+                    mutable.update { it.copy(busy = "识别 ${index + 1}/${targets.size}…") }
+                    val bitmap = actions.preview(target)
+                    if (bitmap != null) {
+                        try {
+                            val result = actions.ocr.analyze(bitmap, target.edit.crop) { }
+                            val rows = Geometry.withSuggestedRows(target.edit, result.rows, merge = false, target.width, target.height).rows
+                            if (rows.isNotEmpty() && rows.map { it.position } != target.edit.rows.map { it.position }) {
+                                snapshots += AutoRowsSnapshot(target.id, target.edit)
+                                val changed = target.copy(edit = target.edit.copy(rows = rows), revision = target.revision + 1)
+                                runCatching { Geometry.validate(changed); actions.save(changed); replace(changed); applied++ }
+                            }
+                        } finally {
+                            bitmap.recycle()
+                        }
+                    }
+                }
+            }
+            if (snapshots.isEmpty()) { tell("未找到可用的切分点，未做改动"); return@task }
+            mutable.update { it.copy(autoRowsBatch = snapshots) }
+            syncHistory()
+            tell("已识别 $applied 张，可点「撤销」一键还原")
+        }
+    }
+
+    private fun currentPage(id: String): Page? = mutable.value.snapshot.pages.firstOrNull { it.id == id && it.trashedAt == null }
+
+    /** Restores every page's rows to what they were before [detectQueue]. */
+    fun undoAutoRowsBatch() {
+        val saved = mutable.value.autoRowsBatch
+        if (saved.isEmpty()) return
+        mutable.update { it.copy(autoRowsBatch = emptyList()) }
+        viewModelScope.launch {
+            saved.forEach { snapshot ->
+                val page = currentPage(snapshot.pageId) ?: return@forEach
+                val restored = page.copy(edit = snapshot.edit, revision = page.revision + 1)
+                runCatching { Geometry.validate(restored); actions.save(restored); replace(restored) }
+            }
+            syncHistory()
+            tell("已还原全部 ${saved.size} 张的切线")
+        }
     }
 
     /** Test seam: applies a known proposal through the production detection path. */
@@ -575,13 +689,19 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         applyAutoRows(page, result)
     }
 
+    /** Test seam: seeds a queue-wide undo snapshot exactly like [detectQueue] would. */
+    internal fun seedAutoRowsBatchForTest(snapshot: AutoRowsSnapshot) {
+        mutable.update { it.copy(autoRowsBatch = it.autoRowsBatch + snapshot) }
+        syncHistory()
+    }
+
     /** Restores the exact rows that were in place before the last automatic detection. */
     fun undoAutoRows() {
         val page = mutable.value.page ?: return
         val saved = mutable.value.autoRows ?: return
         if (saved.pageId != page.id) return
         mutable.update { it.copy(autoRows = null) }
-        edit(saved.edit)
+        commitEdit(page, saved.edit, remember = true)
         tell("已恢复自动识别前的横线")
     }
 
@@ -660,7 +780,9 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun syncHistory() {
         val history = history.peek(mutable.value.snapshot.selectedId)
-        mutable.update { it.copy(canUndo = history?.canUndo == true, canRedo = history?.canRedo == true) }
+        // A queue-wide detection can be undone from any page, so canUndo must survive page switches.
+        val batch = mutable.value.autoRowsBatch.isNotEmpty()
+        mutable.update { it.copy(canUndo = batch || history?.canUndo == true, canRedo = history?.canRedo == true) }
     }
 
     fun tell(text: String) { mutable.update { it.copy(message = text) } }

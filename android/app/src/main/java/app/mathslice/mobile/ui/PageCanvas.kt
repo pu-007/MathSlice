@@ -82,8 +82,8 @@ fun PageCanvas(
     var pan by remember(page.id) { mutableStateOf(Offset.Zero) }
     var draft by remember(page.id, page.revision, tool) { mutableStateOf(page.edit) }
     var drawing by remember(page.id, tool) { mutableStateOf<Bounds?>(null) }
-    // Double-tapping a row line removes it: the fastest way to fix an over-eager automatic cut.
-    var lastRowTap by remember(page.id) { mutableStateOf<Pair<String, Long>?>(null) }
+    // Double-tapping or long-pressing a line removes it: the fastest way to fix an over-eager cut.
+    var lastLineTap by remember(page.id) { mutableStateOf<Pair<String, Long>?>(null) }
 
     val latestEdit by rememberUpdatedState(onEdit)
     val latestToggle by rememberUpdatedState(onToggle)
@@ -242,18 +242,22 @@ fun PageCanvas(
                         } else if (tool == CanvasTool.CROP) {
                             onCropped()
                         }
-                    } else if (tool == CanvasTool.EDIT && hit is Hit.Row) {
-                        val previous = lastRowTap
+                    } else if (tool == CanvasTool.EDIT && (hit is Hit.Row || hit is Hit.Col)) {
+                        val lineId = when (val line = hit) { is Hit.Row -> line.id; is Hit.Col -> line.id; else -> return@awaitEachGesture }
+                        val previous = lastLineTap
                         val now = down.uptimeMillis
-                        if (previous?.first == hit.id && now - previous.second <= DOUBLE_TAP_MS) {
+                        val held = lastDownTime - down.uptimeMillis >= LONG_PRESS_MS
+                        // Long-press or a quick double tap on the same line removes it. Horizontal and
+                        // vertical lines share this path so a column can be deleted like a row.
+                        if (held || (previous?.first == lineId && now - previous.second <= DOUBLE_TAP_MS)) {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            lastRowTap = null
-                            latestDeleteRow(hit.id)
+                            lastLineTap = null
+                            latestDeleteRow(lineId)
                         } else {
-                            lastRowTap = hit.id to now
-                            onSelect(hit.id)
+                            lastLineTap = lineId to now
+                            onSelect(lineId)
                         }
-                    } else if (tool == CanvasTool.EDIT && hit !is Hit.Col) {
+                    } else if (tool == CanvasTool.EDIT) {
                         val region = Geometry.regions(before).asReversed().firstOrNull { it.bounds.contains(start.x, start.y) }
                         if (region != null) {
                             if (lastDownTime - down.uptimeMillis >= LONG_PRESS_MS) {

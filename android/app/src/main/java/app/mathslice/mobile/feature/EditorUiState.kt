@@ -16,6 +16,9 @@ import app.mathslice.mobile.ocr.RowSuggestion
  */
 data class AutoRowsUndo(val pageId: String, val edit: Edit)
 
+/** One page whose rows were replaced by an automatic detection, kept for a queue-wide undo. */
+data class AutoRowsSnapshot(val pageId: String, val edit: Edit)
+
 /** A suggestion is bound to one page revision; a stale one must never modify the edit. */
 data class PendingSuggestion(val pageId: String, val revision: Long, val result: RowSuggestion)
 
@@ -33,6 +36,11 @@ data class EditorUiState(
     val suggestion: PendingSuggestion? = null,
     /** Rows replaced by the last automatic detection, kept so one tap can restore them. */
     val autoRows: AutoRowsUndo? = null,
+    /** Edits from before a queue-wide automatic detection, restored by one undo. */
+    val autoRowsBatch: List<AutoRowsSnapshot> = emptyList(),
+    /** True while the queue is in multi-select mode for bulk removal. */
+    val selecting: Boolean = false,
+    val selection: Set<String> = emptySet(),
     val intake: IntakeUiState = IntakeUiState(),
     val models: List<ModelState> = emptyList(),
     val selectedModel: app.mathslice.mobile.data.model.ModelSelection = app.mathslice.mobile.data.model.ModelSelection()

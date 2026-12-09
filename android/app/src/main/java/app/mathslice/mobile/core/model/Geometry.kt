@@ -52,14 +52,23 @@ object Geometry {
     fun moveCut(edit: Edit, id: String, horizontal: Boolean, position: Float, dimension: Int): Edit {
         val lines = if (horizontal) edit.rows else edit.cols
         val i = lines.indexOfFirst { it.id == id }
-        if (i < 0) return edit
+        if (i < 0 || !position.isFinite()) return edit
         val start = if (horizontal) edit.crop.top else edit.crop.left
         val end = if (horizontal) edit.crop.bottom else edit.crop.right
-        val low = (lines.getOrNull(i - 1)?.position ?: start) + gap(dimension)
-        val high = (lines.getOrNull(i + 1)?.position ?: end) - gap(dimension)
-        if (low > high || !position.isFinite()) return edit
-        val moved = lines.map { if (it.id == id) it.copy(position = position.coerceIn(low, high)) else it }
-        return if (horizontal) edit.copy(rows = moved) else edit.copy(cols = moved)
+        val spacing = gap(dimension)
+        val dragged = lines[i]
+        // Everything except the dragged line, so it can be re-inserted on either side of a
+        // neighbour. The neighbours keep their exact positions; only the dragged line moves.
+        val others = lines.filterNot { it.id == id }.sortedBy { it.position }
+        val target = position.coerceIn(start + spacing, end - spacing)
+        val slot = others.indexOfFirst { it.position > target }.let { if (it < 0) others.size else it }
+        val lo = (others.getOrNull(slot - 1)?.position ?: start) + spacing
+        val hi = (others.getOrNull(slot)?.position ?: end) - spacing
+        // No legal gap between two neighbours: keep the dragged line where it was rather than
+        // producing an invalid edit.
+        if (lo > hi) return edit
+        val placed = others.toMutableList().apply { add(slot, dragged.copy(position = target.coerceIn(lo, hi))) }
+        return if (horizontal) edit.copy(rows = placed) else edit.copy(cols = placed)
     }
 
     /** Moves a cut by an exact number of source pixels; used by the accessibility nudge buttons. */
@@ -69,6 +78,10 @@ object Geometry {
     }
 
     fun deleteCut(edit: Edit, id: String): Edit = inherit(edit, edit.copy(rows = edit.rows.filterNot { it.id == id }, cols = edit.cols.filterNot { it.id == id }))
+
+    /** Removes every cut on one axis. Crop, boxes and the other axis are kept. */
+    fun clearCuts(edit: Edit, horizontal: Boolean): Edit =
+        inherit(edit, if (horizontal) edit.copy(rows = emptyList()) else edit.copy(cols = emptyList()))
 
     fun toggle(edit: Edit, id: String): Edit = if (edit.mode == EditMode.BOXES) edit.copy(boxes = edit.boxes.map { if (it.id == id) it.copy(excluded = !it.excluded) else it })
     else edit.copy(excluded = if (id in edit.excluded) edit.excluded - id else edit.excluded + id)

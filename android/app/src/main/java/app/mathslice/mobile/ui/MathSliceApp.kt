@@ -1,10 +1,12 @@
 package app.mathslice.mobile.ui
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -39,25 +41,63 @@ fun MathSliceApp(model: EditorViewModel, host: EditorHost) {
     session.bind(state.snapshot.selectedId, state.page?.edit?.crop ?: app.mathslice.mobile.core.model.Bounds())
     val snackbar = remember { SnackbarHostState() }
     var sheet by rememberSaveable { mutableStateOf<Sheet?>(null) }
+    var confirmHome by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(state.message) {
         state.message?.let { message ->
-            scope.launch { snackbar.showSnackbar(message) }
+            scope.launch {
+                snackbar.showSnackbar(
+                    message = message,
+                    duration = SnackbarDuration.Short,
+                    withDismissAction = false
+                )
+            }
             model.clearMessage()
         }
     }
     MaterialTheme(colorScheme = if (isSystemInDarkTheme()) DarkColors else LightColors) {
+        // Global back gesture: leave multi-select if active; otherwise ask before clearing the queue
+        // and returning home. With an empty queue the gesture falls through to the system.
+        BackHandler(enabled = state.selecting || state.active.isNotEmpty()) {
+            when {
+                state.selecting -> model.toggleSelecting()
+                state.active.isNotEmpty() -> confirmHome = true
+            }
+        }
         Scaffold(
-            snackbarHost = { SnackbarHost(snackbar) },
             topBar = {
-                EditorTopBar(state, onHome = model::clearQueue, onOpenTrash = { sheet = Sheet.TRASH }, onOpenSettings = { sheet = Sheet.SETTINGS })
+                EditorTopBar(
+                    model, state,
+                    onHome = {
+                        if (state.active.isEmpty()) model.clearQueue() else confirmHome = true
+                    },
+                    onOpenTrash = { sheet = Sheet.TRASH },
+                    onOpenSettings = { sheet = Sheet.SETTINGS }
+                )
             },
             bottomBar = { EditorBottomBar(model, state, host, session, openSheet = { sheet = it }) }
         ) { padding ->
-            EditorContent(model, state, host, session, openSheet = { sheet = it }, modifier = Modifier.fillMaxSize().padding(padding))
+            Box(Modifier.fillMaxSize().padding(padding)) {
+                EditorContent(model, state, host, session, openSheet = { sheet = it }, modifier = Modifier.fillMaxSize())
+                // Top-anchored message banner: clear of the bottom buttons, short-lived, swipe to dismiss.
+                SnackbarHost(
+                    snackbar,
+                    modifier = Modifier.align(Alignment.TopCenter).padding(horizontal = 12.dp, vertical = 8.dp)
+                ) { data -> Snackbar(snackbarData = data) }
+            }
         }
         state.intake.prompt?.let { DeleteSourceDialog(model, it) }
-        state.intake.deleteError?.let { SourceDeleteErrorDialog(model, it) }
+        if (confirmHome) {
+            AlertDialog(
+                onDismissRequest = { confirmHome = false },
+                title = { Text("回到主页并清空队列？") },
+                text = { Text("队列里的 ${state.active.size} 张图片只会从队列移除，不会删除相册原图，也不会进入回收站。当前未保存的操作会结束。") },
+                confirmButton = {
+                    TextButton(onClick = { confirmHome = false; model.clearQueue() }) { Text("清空并返回") }
+                },
+                dismissButton = { TextButton(onClick = { confirmHome = false }) { Text("取消") } }
+            )
+        }
         state.error?.let { error ->
             AlertDialog(
                 onDismissRequest = model::clearError,

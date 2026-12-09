@@ -17,8 +17,7 @@ data class DeletePrompt(
 /** State of the share/PDF import flow. */
 data class IntakeUiState(
     val staging: Boolean = false,
-    val prompt: DeletePrompt? = null,
-    val deleteError: String? = null
+    val prompt: DeletePrompt? = null
 ) {
-    val visible get() = staging || prompt != null || deleteError != null
+    val visible get() = staging || prompt != null
 }

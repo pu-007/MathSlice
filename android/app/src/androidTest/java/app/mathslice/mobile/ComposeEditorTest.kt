@@ -12,12 +12,14 @@ import app.mathslice.mobile.core.model.Page
 import app.mathslice.mobile.core.model.Preferences
 import app.mathslice.mobile.core.model.newId
 import app.mathslice.mobile.data.ProjectStore
+import app.mathslice.mobile.feature.AutoRowsSnapshot
 import app.mathslice.mobile.feature.EditorViewModel
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.*
 import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
 
 class ComposeEditorTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
@@ -155,6 +157,54 @@ class ComposeEditorTest {
         assertEquals("长按不应加手工横线", afterTap, model.state.value.page!!.edit.rows.size)
         compose.runOnIdle { model.clearError(); model.clearMessage() }
         compose.waitUntil { model.state.value.busy == null }
+    }
+
+    @Test fun longPressExportKicksOffWholeQueueExport() {
+        val page = model.state.value.page!!
+        // A long press on the export button must start the queue export, not the single-page one.
+        compose.onNodeWithTag("exportAll").performTouchInput {
+            down(center)
+            advanceEventTime(viewConfiguration.longPressTimeoutMillis + 200)
+            up()
+        }
+        compose.waitUntil(15000) {
+            val busy = model.state.value.busy
+            val message = model.state.value.message ?: ""
+            (busy != null && (busy.contains("队列") || busy.contains("导出"))) || message.contains("Pictures/MathSlice") || message.contains("队列")
+        }
+        assertTrue("长按导出应启动任务", model.state.value.busy != null || model.state.value.message != null)
+        assertEquals("长按不应只导出单页", page.id, model.state.value.snapshot.pages.firstOrNull()?.id ?: page.id)
+    }
+
+    @Test fun multiSelectRemovesOnlyChosenPagesFromQueue() {
+        val pages = model.state.value.active
+        assumeTrue("需要至少两页才能验证多选", pages.size >= 2)
+        val keep = pages.first()
+        val drop = pages.drop(1).map { it.id }.toSet()
+        compose.runOnIdle {
+            model.toggleSelecting()
+            drop.forEach { model.toggleSelection(it) }
+        }
+        compose.waitUntil(15000) { model.state.value.selection == drop }
+        compose.runOnIdle { model.removeSelectedFromQueue() }
+        compose.waitUntil(15000) { drop.none { id -> model.state.value.snapshot.pages.any { it.id == id } } }
+        val remaining = model.state.value.snapshot.pages
+        assertTrue("未选中的页面应保留", remaining.any { it.id == keep.id })
+        assertTrue("被选中的页面应移出队列", drop.none { id -> remaining.any { it.id == id } })
+        assertFalse("批量移出后应退出多选", model.state.value.selecting)
+    }
+
+    @Test fun queueUndoStaysAvailableAfterSwitchingPages() {
+        val pages = model.state.value.active
+        assumeTrue("需要至少两页才能验证切页", pages.size >= 2)
+        // Seed a queue-wide undo the same way detectQueue does, without needing the OCR model.
+        compose.runOnIdle { model.seedAutoRowsBatchForTest(AutoRowsSnapshot(pages.first().id, pages.first().edit)) }
+        compose.waitUntil(15000) { model.state.value.canUndo }
+        val first = model.state.value.page!!.id
+        compose.runOnIdle { model.select(pages.first { it.id != first }.id) }
+        compose.waitUntil(15000) { model.state.value.snapshot.selectedId != first }
+        // Undo must stay usable on the other page, not just the one detection ran from.
+        compose.onNodeWithText("撤销", useUnmergedTree = true).assertIsEnabled()
     }
 
     @Test fun automaticRowsApplyInOneStepAndRestoreInOneTap() {

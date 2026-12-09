@@ -12,8 +12,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -49,7 +47,7 @@ fun EditorContent(
     when {
         state.loading -> Box(modifier, contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         page == null -> EmptyState(state, host, openSheet, modifier)
-        else -> PageEditor(model, state, session, page, openSheet, modifier)
+        else -> PageEditor(model, state, session, page, modifier)
     }
 }
 
@@ -77,22 +75,15 @@ private fun EmptyState(state: EditorUiState, host: EditorHost, openSheet: (Sheet
 }
 
 @Composable
-private fun PageEditor(model: EditorViewModel, state: EditorUiState, session: EditorSession, page: Page, openSheet: (Sheet) -> Unit, modifier: Modifier) {
+private fun PageEditor(model: EditorViewModel, state: EditorUiState, session: EditorSession, page: Page, modifier: Modifier) {
     Column(modifier.padding(horizontal = 12.dp)) {
-        // One compact row: keep count on the left; recycle bin and delete on the right.
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        if (state.dirty) {
             Text(
-                if (state.dirty) "尚未保存 · 点此重试" else "${Geometry.regions(page.edit).count { !it.excluded }} 个保留",
-                Modifier.weight(1f).clickable(enabled = state.dirty, onClick = model::retrySave).padding(vertical = 8.dp),
+                "尚未保存 · 点此重试",
+                Modifier.fillMaxWidth().clickable(onClick = model::retrySave).padding(vertical = 6.dp),
                 style = MaterialTheme.typography.labelMedium,
-                color = if (state.dirty) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.error
             )
-            IconButton(
-                onClick = { openSheet(Sheet.TRASH) },
-                enabled = state.enabled,
-                modifier = Modifier.testTag("trashPage").semantics { contentDescription = "回收站" }
-            ) { Icon(Icons.Outlined.Delete, contentDescription = null) }
-            TextButton(onClick = { model.deletePage() }, enabled = state.enabled && !state.dirty) { Text("删除") }
         }
         Box(
             Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
@@ -112,7 +103,7 @@ private fun PageEditor(model: EditorViewModel, state: EditorUiState, session: Ed
         }
         if (state.active.size > 1) LazyRow(Modifier.height(52.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             items(state.active, key = { it.id }) { item ->
-                Thumbnail(model, item, item.id == page.id, state.enabled && !state.dirty)
+                Thumbnail(model, item, item.id == page.id, state.enabled && !state.dirty, state.selecting, item.id in state.selection)
             }
         }
         Spacer(Modifier.height(4.dp))
@@ -121,23 +112,32 @@ private fun PageEditor(model: EditorViewModel, state: EditorUiState, session: Ed
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun Thumbnail(model: EditorViewModel, page: Page, selected: Boolean, enabled: Boolean) {
+private fun Thumbnail(model: EditorViewModel, page: Page, selected: Boolean, enabled: Boolean, selecting: Boolean, checked: Boolean) {
     val bitmap by produceState<android.graphics.Bitmap?>(null, page.id) {
         value = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(model.thumbnailPath(page)) }
     }
     Surface(
-        // Tap switches page; long-press clears it from the queue (the album original is untouched).
+        // In multi-select mode a tap toggles a check box; otherwise it switches page, long-press
+        // clears from queue.
         modifier = Modifier.size(48.dp)
             .combinedClickable(
                 enabled = enabled,
-                onClick = { model.select(page.id) },
-                onLongClickLabel = "移出队列",
-                onLongClick = { model.deletePage(page, removeSource = false) }
+                onClick = { if (selecting) model.toggleSelection(page.id) else model.select(page.id) },
+                onLongClickLabel = if (selecting) null else "移出队列",
+                onLongClick = if (selecting) null else ({ model.deletePage(page, removeSource = false) })
             )
-            .semantics { contentDescription = "切换到 ${page.name}" },
+            .semantics { contentDescription = if (selecting) "${if (checked) "取消选择" else "选择"} ${page.name}" else "切换到 ${page.name}" },
         shape = RoundedCornerShape(8.dp),
-        border = if (selected) androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null
+        border = when {
+            checked || selected -> androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+            else -> null
+        }
     ) {
-        bitmap?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize().padding(3.dp), contentScale = ContentScale.Fit) }
+        Box {
+            bitmap?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize().padding(3.dp), contentScale = ContentScale.Fit) }
+            if (selecting) {
+                androidx.compose.material3.Checkbox(checked = checked, onCheckedChange = null, modifier = Modifier.align(Alignment.TopEnd).size(24.dp))
+            }
+        }
     }
 }
