@@ -13,14 +13,14 @@ APK 体积是产品约束，不是事后优化项。每次改动构建配置或�
 
 | 组件 | 体积 | 说明 |
 | --- | --- | --- |
-| ONNX Runtime（arm64） | ~17.5 MB 解压 / ~7 MB 压缩 | `onnxruntime-android:1.20.0` 完整版，见下 |
+| ONNX Runtime（arm64） | 随运行时版本变化 | `onnxruntime-android` 完整版 |
 | ONNX Runtime（x86_64） | 不默认打包 | 仅模拟器构建时加入 |
 | `classes.dex` | ~2 MB | R8 已开启；新增依赖要复查 |
 | OCR 字典 | 73 KB | 必需，无法压缩 |
 
 当前实测：`download` release 包 8.5 MB，`bundled` release 包 33.4 MB（含两个 small 模型）。
 
-**运行时必须是 `onnxruntime-android:1.20.0`。** 原先选的 `onnxruntime-mobile:1.18.0` 是 minimal
+当前使用 `onnxruntime-android:1.32.0`，兼顾 ONNX 模型和 16 KiB 页对齐。原先选的 `onnxruntime-mobile:1.18.0` 是 minimal
 build，只能读 ORT flatbuffer（`.ort`），对固定下载的 `.onnx` 模型直接报
 `ONNX format model is not supported in this build`，也就是说 v0.5.0 的 release 包在真机上无法识别。
 检测模型的 `ir_version` 是 10，需要运行时 ≥ 1.20；因此改为完整版。
