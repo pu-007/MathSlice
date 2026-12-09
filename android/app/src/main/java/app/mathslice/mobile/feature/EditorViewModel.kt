@@ -256,7 +256,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
             } catch (error: Exception) {
                 fail(error.message ?: "导入失败，请重试")
             } finally {
-                mutable.update { it.copy(busy = null, models = actions.modelStates()) }
+                mutable.update { it.copy(busy = null) }
                 if (detectAfterImport) {
                     detectAfterImport = false
                     val detectorReady = mutable.value.models.any { it.spec.key == mutable.value.selectedModel.detectorKey && it.available }
@@ -784,7 +784,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
             } catch (error: Exception) {
                 fail(error.message ?: "操作失败，请重试")
             } finally {
-                mutable.update { it.copy(busy = null, models = actions.modelStates()) }
+                mutable.update { it.copy(busy = null) }
             }
         }
     }
