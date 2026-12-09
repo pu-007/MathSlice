@@ -22,16 +22,17 @@ class IntakeStager(private val inspector: IntakeInspector, private val store: Pr
     }
 
     suspend fun stage(info: SourceInfo, directory: File, remaining: Int): StagedSource {
+        val files = mutableListOf<File>()
         try {
             val pages = when (info.kind) {
                 IntakeKind.IMAGE -> {
                     if (remaining < 1) throw PageLimitExceeded()
-                    val file = inspector.copyToCache(info.uri, directory, ProjectStore.MAX_SOURCE_BYTES)
+                    val file = inspector.copyToCache(info.uri, directory, ProjectStore.MAX_SOURCE_BYTES).also(files::add)
                     val bounds = ImageBounds.probe(file) ?: error("图片无法解码")
                     listOf(StagedPage(info.displayName, file, bounds.first, bounds.second))
                 }
                 IntakeKind.PDF -> {
-                    val source = inspector.copyToCache(info.uri, directory, ProjectStore.MAX_ARCHIVE_BYTES)
+                    val source = inspector.copyToCache(info.uri, directory, ProjectStore.MAX_ARCHIVE_BYTES).also(files::add)
                     PdfRasterizer(source).use { pdf ->
                         require(pdf.pageCount in 1..MAX_PDF_PAGES) { "PDF 页数必须在 1 至 $MAX_PDF_PAGES 页之间" }
                         if (pdf.pageCount > remaining) throw PageLimitExceeded()
@@ -39,7 +40,7 @@ class IntakeStager(private val inspector: IntakeInspector, private val store: Pr
                             for (index in 0 until pdf.pageCount) {
                                 currentCoroutineContext().ensureActive()
                                 val rendered = pdf.render(index)
-                                val target = File.createTempFile("rendered", ".jpg", directory)
+                                val target = File.createTempFile("rendered", ".jpg", directory).also(files::add)
                                 target.writeBytes(rendered.bytes)
                                 add(StagedPage("${info.displayName.substringBeforeLast('.')}-${index + 1}.jpg", target, rendered.width, rendered.height))
                             }
@@ -47,12 +48,17 @@ class IntakeStager(private val inspector: IntakeInspector, private val store: Pr
                     }
                 }
             }
+            val retained = pages.map { it.file }.toSet()
+            files.filterNot { it in retained }.forEach(File::delete)
             return StagedSource(info, pages)
         } catch (limit: PageLimitExceeded) {
+            files.forEach(File::delete)
             throw limit
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            files.forEach(File::delete)
             throw cancelled
         } catch (error: Exception) {
+            files.forEach(File::delete)
             return StagedSource(info, emptyList(), "解析失败：${error.message ?: "未知错误"}")
         }
     }

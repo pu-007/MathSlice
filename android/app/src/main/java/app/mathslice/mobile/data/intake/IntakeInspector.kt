@@ -107,8 +107,9 @@ class IntakeInspector(private val context: Context) {
 
     suspend fun copyToCache(uri: Uri, directory: File, limit: Long): File {
         val target = File.createTempFile("source", null, directory)
-        requireNotNull(resolver.openInputStream(uri)) { "无法打开来源文件" }.use { input ->
-            target.outputStream().use { output ->
+        try {
+            requireNotNull(resolver.openInputStream(uri)) { "无法打开来源文件" }.use { input ->
+                target.outputStream().use { output ->
                 val buffer = ByteArray(64 * 1024)
                 var total = 0L
                 while (true) {
@@ -119,9 +120,13 @@ class IntakeInspector(private val context: Context) {
                     require(total <= limit) { "文件超过暂存大小限制" }
                     output.write(buffer, 0, n)
                 }
+                }
             }
+            return target
+        } catch (error: Throwable) {
+            target.delete()
+            throw error
         }
-        return target
     }
 
     private fun grantedFlags(uri: Uri): Int =

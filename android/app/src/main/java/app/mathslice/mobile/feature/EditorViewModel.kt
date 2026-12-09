@@ -101,8 +101,13 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         mutable.update { it.copy(preview = null) }
         val page = mutable.value.snapshot.page(id) ?: return
         previewJob = viewModelScope.launch {
-            val bitmap = actions.preview(page) ?: return@launch
-            if (mutable.value.snapshot.selectedId == id) mutable.update { it.copy(preview = bitmap) } else bitmap.recycle()
+            runCatching { actions.preview(page) }
+                .onSuccess { bitmap ->
+                    if (mutable.value.snapshot.selectedId == id) mutable.update { it.copy(preview = bitmap, error = null) } else bitmap.recycle()
+                }
+                .onFailure { error ->
+                    if (mutable.value.snapshot.selectedId == id) fail("无法载入页面预览：${error.message ?: "请重新导入或恢复备份"}")
+                }
         }
     }
 
@@ -309,11 +314,20 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         val media = pages.mapNotNull(::verifiedSource).distinct()
         if (media.isEmpty() || requestSourceDelete == null) return
         requestSourceDelete?.invoke(media, { deleted ->
-            if (!deleted) viewModelScope.launch { tell("未删除相册原图，可在设置中更改") }
+            viewModelScope.launch {
+                if (!deleted) {
+                    tell("未移入系统回收站，相册原图已保留")
+                } else {
+                    mutable.value.snapshot.pages.filter { verifiedSource(it) in media && !it.sourceTrashed }.forEach { page ->
+                        val changed = page.copy(sourceTrashed = true)
+                        runCatching { actions.save(changed); replace(changed) }
+                    }
+                }
+            }
         })
     }
 
-    /** Set by the Activity: asks the system to delete [media] and reports whether it happened. */
+    /** Set by the Activity: asks the system to trash [media] and reports whether it happened. */
     var requestSourceDelete: ((List<String>, (Boolean) -> Unit) -> Unit)? = null
 
     private fun verifiedSource(page: Page): String? {
@@ -419,7 +433,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     /** Moves a page to the app trash and, if it was selected, selects its neighbour instead. */
     private suspend fun leaveQueue(page: Page): Page {
         val index = mutable.value.active.indexOfFirst { it.id == page.id }
-        val changed = actions.archive(page, automatic = false)
+        val changed = actions.archive(page)
         replace(changed)
         history.drop(page.id)
         if (mutable.value.snapshot.selectedId == page.id) {
@@ -646,9 +660,11 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
             targets.forEachIndexed { index, item ->
                 currentPage(item.id)?.let { target ->
                     mutable.update { it.copy(busy = "识别 ${index + 1}/${targets.size}…") }
-                    val bitmap = actions.preview(target)
-                    if (bitmap != null) {
-                        try {
+                    val bitmap = runCatching { actions.preview(target) }.getOrElse {
+                        fail("无法载入 ${target.name} 的识别预览：${it.message ?: "未知错误"}")
+                        return@let
+                    }
+                    try {
                             val result = actions.ocr.analyze(bitmap, target.edit.crop) { }
                             val suggested = Geometry.withSuggestedRows(target.edit, result.rows, merge = false, target.width, target.height)
                             val rows = suggested.rows
@@ -664,9 +680,8 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                                     syncHistory()
                                 }
                             }
-                        } finally {
-                            bitmap.recycle()
-                        }
+                    } finally {
+                        bitmap.recycle()
                     }
                 }
             }
