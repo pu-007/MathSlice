@@ -144,6 +144,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                     val current = state.page
                     if (current?.id == page.id && current.revision == page.revision) state.copy(dirty = false) else state
                 }
+                drainPendingImports()
             } catch (error: Exception) {
                 fail("尚未保存：${error.message}。请重试保存。")
             }
@@ -224,7 +225,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     fun import(uris: List<Uri>, fromPicker: Boolean = true, autoDetect: Boolean = false) {
         if (uris.isEmpty()) return
         if (mutable.value.loading) { pendingImports.addAll(uris.map { Triple(it, fromPicker, autoDetect) }); return }
-        if (mutable.value.busy != null) {
+        if (mutable.value.busy != null || mutable.value.dirty) {
             pendingImports.addAll(uris.map { Triple(it, fromPicker, autoDetect) })
             tell("上一个任务结束后导入 ${uris.size} 张")
             return
@@ -269,7 +270,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
 
     /** Picks up shares that arrived during the previous import/save, so nothing is dropped. */
     private fun drainPendingImports() {
-        if (pendingImports.isEmpty() || mutable.value.busy != null || mutable.value.loading) return
+        if (pendingImports.isEmpty() || mutable.value.busy != null || mutable.value.loading || mutable.value.dirty) return
         val queued = mutableListOf<Triple<Uri, Boolean, Boolean>>()
         while (true) queued += pendingImports.poll() ?: break
         // Picker and share batches stay apart: only picker imports may offer to delete the original.
@@ -785,6 +786,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                 fail(error.message ?: "操作失败，请重试")
             } finally {
                 mutable.update { it.copy(busy = null) }
+                drainPendingImports()
             }
         }
     }
