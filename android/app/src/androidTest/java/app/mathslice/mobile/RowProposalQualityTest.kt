@@ -16,12 +16,7 @@ import org.junit.Assert.*
 import org.junit.runner.RunWith
 import java.io.File
 
-/**
- * End-to-end quality check of the automatic row proposal on the real example pages.
- *
- * Asserts the product constraints rather than exact numbers: 0–6 lines, sorted, never inside a
- * detected text line, and a plausible question count for a homework page.
- */
+/** Measures proposed cuts against manually annotated question gaps. */
 @RunWith(AndroidJUnit4::class)
 class RowProposalQualityTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -39,34 +34,32 @@ class RowProposalQualityTest {
 
     @Test fun realPagesGetReviewableRowCountsThatNeverCutThroughText() = runBlocking {
         val models = ModelRepository(context)
-        Assume.assumeTrue("Seed small models to run this check", models.available(Models.DetectorSmall) && models.available(Models.RecognizerSmall))
+        assertTrue("Small detector model is required", models.available(Models.DetectorSmall))
+        assertTrue("Small recognizer model is required", models.available(Models.RecognizerSmall))
         val engine = OcrEngine(context, models)
         val report = JSONArray()
+        val annotations = testContext.assets.open("example-boundaries.json").bufferedReader().use { JSONObject(it.readText()) }
         try {
-            for (i in 1..5) {
-                val page = testContext.assets.open("$i.webp").use { store.importStream(it, "MathSliceRow-$i.webp", 3) }
+            for (name in listOf("a-src.webp", "b-src.webp", "c-src.webp", "d-src.webp")) {
+                val page = testContext.assets.open(name).use { store.importStream(it, "MathSliceRow-$name", 3) }
                 val bitmap = store.preview(page)
                 val result = try { engine.analyze(bitmap, Bounds()) { } } finally { bitmap.recycle() }
                 val rows = result.rows
-                assertTrue("$i.webp 切线过多：${rows.size}", rows.size <= 6)
-                assertEquals("$i.webp 切线必须有序", rows.sorted(), rows)
-                assertTrue("$i.webp 切线必须在页面内", rows.all { it > 0f && it < 1f })
-                // The real assertion that matters: no cut may run through a detected text box.
-                val boxes = result.lineBoxes
-                for (cut in rows) {
-                    for (box in boxes) {
-                        assertFalse(
-                            "$i.webp 切点 $cut 穿过文字框 $box",
-                            cut > box.top + .0005f && cut < box.bottom - .0005f
-                        )
-                    }
+                assertTrue("$name 切线过多：${rows.size}", rows.size <= 32)
+                assertEquals("$name 切线必须有序", rows.sorted(), rows)
+                assertTrue("$name 切线必须在页面内", rows.all { it > 0f && it < 1f })
+                val expected = annotations.getJSONArray(name)
+                assertEquals("$name 题间边界数量不符，实际 $rows", expected.length(), rows.size)
+                rows.forEachIndexed { index, row ->
+                    val interval = expected.getJSONArray(index)
+                    assertTrue("$name 第 ${index + 1} 条横线 $row 不在标注区间 $interval", row >= interval.getDouble(0) && row <= interval.getDouble(1))
                 }
-                assertTrue("$i.webp 结果需说明题数", result.questions in 1..7)
-                report.put(JSONObject().put("name", "$i.webp")
+                report.put(JSONObject().put("name", name)
                     .put("boxes", result.detectedBoxes)
                     .put("rows", JSONArray(rows))
                     .put("questions", result.questions)
                     .put("anchors", result.anchorCount)
+                    .put("samples", JSONArray(result.anchorSamples))
                     .put("confidence", result.confidence.toDouble())
                     .put("note", result.note))
             }

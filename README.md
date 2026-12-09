@@ -1,84 +1,60 @@
 # MathSlice
 
-**v0.5.0 · 原生 Kotlin + Jetpack Compose · Android 12+**
+MathSlice 是一个 Android 本地作业切题工具。导入扫描图片或 PDF 后，可以调整切线或手动画框，将题目导出为相册中的 PNG 图片。图片和识别过程保留在设备上，无需账号。
 
-把一页数学作业切成逐题图片，存进相册。图片、编辑记录与识别都在本机完成，无账号、无上传。
+## 适用场景
 
-最顺手的用法：用扫描全能王扫完作业，直接 **分享** 到 MathSlice。多页 PDF 会被拆成多张页面，和图片一样进入同一队列，接着切线、导出即可。
+项目优先面向单栏手写数学作业，以独立解答的小题为切分单位。自动切分仍在改进中，手写题号、公式、纸张横线和页眉页脚可能造成漏切或误切。请在导出前检查并调整切线。多栏或复杂排版可使用手动框选。
 
-## 导入
+## 导入与原文件
 
-| 方式 | 说明 |
-| --- | --- |
-| 应用内导入 | 文件选择器同时接受 JPEG、PNG、WebP、HEIC 与 PDF，可多选 |
-| 系统分享 | 在扫描软件或相册里选“分享到 MathSlice”，支持单张或多张 |
-| 打开方式 | 文件管理器/下载通知里用 MathSlice 打开图片或 PDF |
+- 在应用内多选 JPEG、PNG、WebP、HEIC 或 PDF，或通过其他应用的分享、打开方式导入。
+- PDF 使用 Android `PdfRenderer` 渲染，每页进入同一图片队列。单份最多 40 页，一次最多 60 页。
+- 原图复制到应用私有目录。成功导入后可选择清理来源文件，支持的 MediaStore 图片会请求系统删除授权。其他来源取决于提供方授予的权限，无法删除时显示原因。
+- 拒绝删除或删除失败不会影响已导入的副本。导入失败的来源不会列入删除操作。
 
-- **PDF 会自动拆页**：每页渲染成一张纵向图片（长边 2200px、白底、JPEG），一页一个项目，文件名是 `原名-页码.jpg`。
-- 单份 PDF 最多 40 页，一次导入最多 60 页；超过会直接说明并拒绝，不会导入一半。
-- 相同内容按 SHA-256 去重，重复分享不会产生重复项目。
-- 所有页面先渲染完成再写入项目清单，失败或取消不会留下半个文档。
-- 导入完成后**单独询问是否删除源文件**，默认关闭；只有真正拿到写权限的来源才会出现在“可删除”里，其余会说明原因。删除失败不影响已导入页面。
+## 切分与导出
 
-## 编辑
+1. 在切线模式拖动横线和竖线，点按区域切换保留状态。
+2. 自动横线使用本地文字检测、行首题号和内容间距生成建议。应用后可一键恢复原切线。结果为空时保留已有切线。
+3. 框选模式支持独立矩形，适用于横线无法表达的区域。旋转、裁边与撤销操作保存在编辑记录中。
+4. 导出保留区域，或长按单个区域导出。PNG 保存到系统相册的 `Pictures/MathSlice`，使用原图像素。
 
-常用动作在屏幕底部，触控目标至少 48dp。
+自动识别需要模型。默认检测和识别模型合计约 30 MB，下载后可离线使用。模型文件固定版本并验证 SHA-256。应用提供下载模型与内置模型两种构建变体。
 
-1. **切线模式**：拖线调整，工具面板可手动加列、逐像素微调、复制上一张。默认 3 条横线、0 条竖线。
-2. **框选模式**：点“画新框”拖出矩形，拖框移动，拖角缩放。两个模式各自保存，互不覆盖。
-3. **旋转**：工具面板里“左转 90° / 右转 90°”。旋转是编辑的一部分，可撤销，切线随之换轴，**导出会按旋转后的方向裁切**，原图文件不变。
-4. **快速裁边**：拖出保留范围或拖角点，去掉页边。
-5. 点按区域忽略/恢复，长按约 550ms 后松手导出单题；“导出本页”保存全部保留区域。
-6. 双指缩放/平移只改变视图，不影响导出坐标。
+## 数据与备份
 
-导出为原图像素的 PNG，保存到 `Pictures/MathSlice`。失败区域可从“区域与导出记录”重试。
-
-## 自动横线
-
-同时看两件事：**题间空白**和**行首题号**。
-
-- 支持 `1.`、`1)`、`(1)`、`(a)`、`①`–`⑳`、`【2】`、`第三题`、`1.(1)` 等写法。
-- 会修复常见 OCR 混淆：`5.C1)`→`5.(1)`、`9c4)`、`g(12)`、`9.(2`、`(l)`；修复后的标号按弱信号参与，不压过干净标号。
-- 子序号（如 `1.(1)` 的内层）只作提示，不自动切题。
-- 结果先确认再应用，可撤销；零结果不改变现有切线。
-
-模型默认 **small**（检测 9.88 MiB + 识别 21.16 MiB），首次使用下载并校验；设置里可换 tiny（更快）或 medium（更准但更热）。每个文件都锁定官方 revision 与 SHA-256，支持断点续传与删除。识别只读行首窄带，不保存识别文本、不上传、不解题。合同见 [OCR 文档](docs/ocr.md)。
-
-## 数据与升级
-
-原图复制到应用私有目录，编辑记录原子写入，预览与缩略图分开存放。回收站保留完整编辑；删除应用副本不会删除已导出的图片。系统相册来源的回收需要单独授权，自动回收默认关闭。
-
-设置里可导出/恢复 `.mathslice` 备份，包含原图、两种模式、导出记录与回收站。卸载会清除私有数据，请把备份存到别处。**从旧 WebView 版升级前先读 [迁移说明](docs/migration.md)。**
+原图、预览、编辑记录和回收站位于应用私有存储。卸载应用会删除这些数据。设置中可以导出或恢复 `.mathslice` 备份。旧 WebView 版本升级前请先阅读 [迁移说明](docs/migration.md)。
 
 ## 构建
 
-需要 JDK 21、Android SDK 37，使用仓库内 Gradle Wrapper；不需要 Node.js 或 Capacitor。
+需要安装 `just`、JDK 21、Android SDK 37 和仓库中的 Gradle Wrapper。最低 Android 版本为 Android 12（API 31）。
 
 ```sh
-cd android
-JAVA_HOME=/usr/lib/jvm/java-21-openjdk ANDROID_HOME=/opt/android-sdk \
-  ./gradlew --init-script mirrors.init.gradle assembleDebug testDebugUnitTest lintDebug --no-daemon --console=plain
+just                 # 列出命令
+just build           # 构建可安装的调试 APK
+just dev             # 构建、安装并启动
+just test            # JVM 单元测试
+just lint            # Android lint
 ```
 
-标准 APK：`android/app/build/outputs/apk/debug/app-debug.apk`。签名与设备测试见 [构建文档](docs/android-build.md)。
+默认构建 `arm64-v8a`，模拟器使用 `MATHSLICE_ABI=x86_64 just dev`。模型内置变体、设备测试和 APK 路径见 [构建说明](docs/android-build.md)。
 
-```text
-android/app/src/main/java/app/mathslice/mobile/
-  core/    纯 Kotlin：几何、旋转、序号解析、锚点规划（可 JVM 单测）
-  data/    原子清单、原图/预览、备份、模型仓库、导入与 PDF 拆页
-  feature/ 用例（EditorActions / IntakeActions）与 ViewModel
-  media/   逐行 PNG 编码与 MediaStore 发布
-  ocr/     检测 + 窄带序号识别
-  ui/      Compose 界面与共享画布会话
-tests/     基准输入、PDF 生成脚本与迁移工具
-docs/      设计、测试、限制与路线图
-```
+## 项目结构
 
-## 文档
+| 路径 | 职责 |
+| --- | --- |
+| `android/app/src/main/java/app/mathslice/mobile/core` | 几何、编辑数据、题号解析与切分建议 |
+| `data` | 项目文件、导入、PDF 与模型管理 |
+| `feature` | 编辑状态与用例协调 |
+| `ocr` | 本地 ONNX 检测和识别 |
+| `media` | PNG 编码与相册导出 |
+| `ui` | Compose 编辑界面 |
+| `examples` | 真实输入和历史结果截图 |
+| `tests` | 模型准备、测试素材和辅助脚本 |
 
-- [版本规划](docs/roadmap.md) · [版本变化](docs/changelog.md)
-- [实际测试与性能](docs/test-report.md) · [已知限制](docs/known-issues.md)
-- [架构](docs/architecture.md) · [交互](docs/ux-spec.md) · [导入与 PDF](docs/import.md) · [OCR](docs/ocr.md)
-- [升级迁移](docs/migration.md) · [构建](docs/android-build.md) · [工程约定](AGENT.md) · [第三方声明](THIRD_PARTY_NOTICES.md)
+## 验证与限制
 
-200 倍是优化目标，不是承诺；是否达到以相同输入与设备的完整任务测量为准。测试报告区分模拟器、真机与未验证范围。
+四张示例的题间边界已人工标注，并在模拟器上通过边界数量和位置检查。样本量不足以推断整体准确率，手写或图形仍可能未被检测到。导出前请检查切线。设备性能、系统授权和来源应用行为因设备而异。
+
+项目说明见 [架构](docs/architecture.md)、[导入](docs/import.md)、[OCR](docs/ocr.md)、[已知限制](docs/known-issues.md) 和 [第三方声明](THIRD_PARTY_NOTICES.md)。历史测试报告记录其当时环境，不代表当前版本重新验收。

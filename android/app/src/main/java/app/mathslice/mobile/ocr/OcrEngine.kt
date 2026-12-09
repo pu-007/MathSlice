@@ -66,7 +66,7 @@ class OcrEngine(private val context: Context, private val models: ModelRepositor
             recognise(bitmap, boxes, models.file(recognizer), progress)
         }
         currentCoroutineContext().ensureActive()
-        SuggestionBuilder.build(
+        val suggestion = SuggestionBuilder.build(
             boxes = boxes.map { it.bounds },
             anchors = anchors,
             crop = crop,
@@ -76,7 +76,37 @@ class OcrEngine(private val context: Context, private val models: ModelRepositor
             detectorTier = detector.tier.name.lowercase(),
             recognizerTier = recognizer?.tier?.name?.lowercase()
         )
+        suggestion.copy(rows = adjustToWhitespace(bitmap, suggestion.rows, crop))
     } }
+
+    private fun adjustToWhitespace(bitmap: Bitmap, rows: List<Float>, crop: Bounds): List<Float> {
+        if (rows.isEmpty()) return rows
+        val width = bitmap.width
+        val height = bitmap.height
+        val pixels = IntArray(width)
+        val left = (crop.left * width).toInt().coerceIn(0, width - 1)
+        val right = (crop.right * width).toInt().coerceIn(left + 1, width)
+        val radius = (height * .015f).toInt().coerceAtLeast(1)
+        return rows.map { row ->
+            val center = (row * height).toInt().coerceIn(0, height - 1)
+            val start = maxOf((crop.top * height).toInt(), center - radius, 1)
+            val end = minOf((crop.bottom * height).toInt() - 1, center + radius, height - 2)
+            var best = center
+            var bestScore = Float.POSITIVE_INFINITY
+            for (y in start..end) {
+                bitmap.getPixels(pixels, 0, width, 0, y, width, 1)
+                var dark = 0
+                for (x in left until right step 2) {
+                    val color = pixels[x]
+                    val brightness = ((color shr 16) and 255) + ((color shr 8) and 255) + (color and 255)
+                    if (brightness < 360) dark++
+                }
+                val score = dark.toFloat() + kotlin.math.abs(y - center) * .08f
+                if (score < bestScore) { bestScore = score; best = y }
+            }
+            best.toFloat() / height
+        }.distinct().sorted()
+    }
 
     private suspend fun detect(bitmap: Bitmap, file: File): List<LineCandidate> {
         val coroutine = currentCoroutineContext()
@@ -98,22 +128,24 @@ class OcrEngine(private val context: Context, private val models: ModelRepositor
 
     private suspend fun recognise(bitmap: Bitmap, boxes: List<LineCandidate>, file: File, progress: (String) -> Unit): List<LineCandidate> {
         if (boxes.isEmpty()) return emptyList()
-        // Group detected boxes into visual lines first; recognition runs on the left band of each
-        // *line*, so results must be attached to the line's union rect, not to a single box.
-        val groups = DetectionGeometry.groupLines(boxes.map { it.bounds })
-        val bands = AnchorBand.bands(groups.map { group -> group.sortedBy { it.left } })
-        if (bands.isEmpty()) return boxes
+        val candidates = boxes.map { it.bounds }
+            .filter { it.left < .16f && it.height in .008f.. .09f }
+            .sortedBy { it.top }
+        if (candidates.isEmpty()) return emptyList()
         val session = session(file)
         val decoder = CtcDecoder(dictionary)
         val deadline = System.nanoTime() + PAGE_BUDGET_NANOS
         val recognised = mutableListOf<LineCandidate>()
-        bands.forEachIndexed { index, band ->
+        candidates.forEachIndexed { index, bounds ->
             currentCoroutineContext().ensureActive()
             if (System.nanoTime() > deadline) return@forEachIndexed
-            progress("识别序号 ${index + 1}/${bands.size}…")
-            val text = runCatching { recogniseBand(session, bitmap, band.bounds, decoder) }.getOrNull()
+            progress("识别序号 ${index + 1}/${candidates.size}…")
+            val bottom = minOf(bounds.bottom, bounds.top + .045f)
+            val right = minOf(bounds.right, bounds.left + (bottom - bounds.top) * bitmap.height / bitmap.width * 3.5f)
+            val band = Bounds(bounds.left, bounds.top, right, bottom)
+            val text = runCatching { recogniseBand(session, bitmap, band, decoder) }.getOrNull()
             if (text != null && text.text.isNotBlank()) {
-                recognised += LineCandidate(AnchorBand.union(band.cover), text.text, text.confidence)
+                recognised += LineCandidate(bounds, text.text, text.confidence)
             }
         }
         return recognised

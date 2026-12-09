@@ -20,27 +20,12 @@ data class RowProposal(
     val note: String? = null
 )
 
-/**
- * Proposes horizontal question cuts from three independent signals:
- *
- * 1. **content blocks** — detected boxes are merged into lines, then lines into blocks whose
- *    separation is judged against the page's own line rhythm. This is what turns "dozens of
- *    boxes" into a handful of questions and adapts to both tight and loose spacing.
- * 2. **question numbers** — recognized line-start numbers are strong evidence, but only when at
- *    least two appear in order. A single number is a hint, never a plan: the reported failure was
- *    exactly "one number, one line, four questions".
- * 3. **count prior** — a homework page holds roughly 1–6 questions (most often 3–4), so
- *    implausible clusterings are down-ranked rather than trusted blindly.
- *
- * Accepted cuts are snapped to just above the following text line, so no cut runs through glyphs
- * and the whitespace stays with the previous question ("留出思考的空白").
- */
+/** Proposes horizontal cuts from detected text gaps and recognized question-number anchors. */
 object RowProposer {
-    /** The user corrects these by hand; keep the result small and reviewable. */
-    const val MAX_CUTS = 6
+    const val MAX_CUTS = 32
     private const val MIN_GAP = .012f
     private const val SNAP_PAD = .0018f
-    private const val MAX_QUESTIONS = 7
+    private const val MAX_QUESTIONS = MAX_CUTS + 1
     /** Anchor cuts are matched to block cuts within this distance. */
     private const val ANCHOR_MATCH = .035f
 
@@ -75,10 +60,9 @@ object RowProposer {
         // Cuts that a block boundary would produce, so anchors can be matched by position.
         val boundaryCuts = lines.drop(1).map { it.top - SNAP_PAD }
         val grouping = bestGrouping(lines.size, gaps, lines.map { it.height }, boundaryCuts, anchorCuts)
-        // Snug against the next block's top edge: the whitespace stays with the previous question
-        // ("留出思考的空白") and the cut visibly sits on the text-box border.
+        // Keep whitespace on both sides of an inferred content-block boundary.
         val blockCuts = grouping.ranges.dropLast(1).map { it.last }.map { index ->
-            lines[index + 1].top - SNAP_PAD
+            (lines[index].bottom + lines[index + 1].top) / 2f
         }
 
         // Two or more ordered numbers are reliable enough to lead the result.
@@ -89,7 +73,7 @@ object RowProposer {
         }
         val blockScore = grouping.separation.coerceIn(.3f, 2f)
         for (cut in blockCuts) {
-            if (merged.none { abs(it.position - cut) < MIN_GAP }) merged += ScoredCut(cut, blockScore)
+            if (merged.none { abs(it.position - cut) < ANCHOR_MATCH }) merged += ScoredCut(cut, blockScore)
         }
 
         val kept = merged.sortedByDescending { it.score }.take(MAX_CUTS)
@@ -125,14 +109,7 @@ object RowProposer {
         else -> null
     }
 
-    /**
-     * Picks the split whose boundaries stand out most against the page's own line gaps.
-     *
-     * The score is dominated by the ratio "smallest boundary gap / largest intra-block gap": a real
-     * question boundary is several times a line gap, while an even page never produces one. The
-     * question-count prior only breaks ties and discourages implausible counts, so a six-question
-     * page is not trimmed to four just because four is the common case.
-     */
+    /** Picks the grouping whose boundary gaps stand out against the page's line gaps. */
     private fun bestGrouping(
         lineCount: Int,
         gaps: List<Float>,
@@ -166,7 +143,7 @@ object RowProposer {
             // Ratio form: how much a boundary stands out from the widest line gap it competes with.
             val separation = boundaryGaps.min() / max(intraMax, medianHeight * .15f)
             if (separation < 1.6f) continue
-            val countPenalty = if (questions in 2..6) 1f else .55f
+            val countPenalty = 1f
             val agreement = if (anchorCuts.isEmpty()) 0f else {
                 boundaries.count { i ->
                     val cut = boundaryCuts[i]
@@ -190,7 +167,7 @@ object RowProposer {
         for (cut in cuts) {
             var position = cut.position
             val hit = lines.firstOrNull { position > it.top + .0005f && position < it.bottom - .0005f }
-            if (hit != null) position = hit.top - SNAP_PAD
+            if (hit != null && cut.score < 2.5f) position = hit.top - SNAP_PAD
             position = position.coerceIn(crop.top + MIN_GAP, crop.bottom - MIN_GAP)
             if (accepted.any { abs(it - position) < MIN_GAP }) continue
             accepted += position

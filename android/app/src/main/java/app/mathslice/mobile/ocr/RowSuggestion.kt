@@ -50,10 +50,12 @@ object SuggestionBuilder {
         recognisedSamples: List<String> = emptyList()
     ): RowSuggestion {
         val whitespace = DetectionGeometry.suggestRows(boxes, crop)
-        val classified = AnchorPlanner.classify(anchors)
-        // Raw anchor cuts: positions only, one per recognized number.
-        val anchorCuts = classified
-            .sortedBy { it.bounds.top }
+        val classified = AnchorPlanner.classify(anchors).sortedBy { it.bounds.top }
+        val compoundPage = classified.any { it.child != null }
+        val usable = classified.filter { anchor ->
+            !compoundPage || anchor.child != null || anchor.number.kind != app.mathslice.mobile.core.anchor.QuestionNumber.Kind.CIRCLED
+        }
+        val anchorCuts = usable.drop(1)
             .map { it.bounds.top - .002f }
             .filter { it > crop.top && it < crop.bottom }
         val plan = AnchorPlanner.plan(anchors, whitespace, crop)

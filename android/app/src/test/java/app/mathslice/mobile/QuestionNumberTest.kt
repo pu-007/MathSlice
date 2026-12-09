@@ -10,6 +10,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class QuestionNumberTest {
+    @Test fun incompleteClosingBracketDoesNotCrash() {
+        assertNull(QuestionNumberParser.parse(")"))
+        assertNull(QuestionNumberParser.parse("( )"))
+    }
+    @Test fun missingOpeningBracketRetainsCompoundNumber() {
+        val label = QuestionNumberParser.parseCompound("8.11)答案")
+        assertEquals(8, label?.first?.primary)
+        assertEquals(11, label?.second?.primary)
+    }
+
+
 
     @Test fun decimalParenLetterBracketAndCircledFormsParse() {
         val cases = mapOf(

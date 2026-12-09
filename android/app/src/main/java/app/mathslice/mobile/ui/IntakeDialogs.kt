@@ -1,5 +1,11 @@
 package app.mathslice.mobile.ui
 
+import android.app.Activity
+import android.provider.MediaStore
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -11,13 +17,14 @@ import androidx.compose.ui.unit.dp
 import app.mathslice.mobile.feature.DeletePrompt
 import app.mathslice.mobile.feature.EditorViewModel
 
-/**
- * Shown after an import that came from other apps, asking separately about deleting the source
- * document. It lists what can and cannot be removed, so a provider that only granted read access
- * never looks like a bug.
- */
+/** Asks the user before removing successfully imported source files. */
 @Composable
 fun DeleteSourceDialog(model: EditorViewModel, prompt: DeletePrompt) {
+    val context = LocalContext.current
+    val deleteMedia = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK) model.deleteImportedSources(true, true)
+        else model.deleteImportedSources(false)
+    }
     AlertDialog(
         onDismissRequest = model::dismissIntake,
         title = { Text("删除源文件？") },
@@ -25,7 +32,7 @@ fun DeleteSourceDialog(model: EditorViewModel, prompt: DeletePrompt) {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("已导入 ${prompt.importedPages} 页。导入的是应用内副本，删除源文件不会影响这些页面。")
                 if (prompt.deletable.isNotEmpty()) {
-                    Text("可以删除：", style = MaterialTheme.typography.titleSmall)
+                    Text("可请求删除：", style = MaterialTheme.typography.titleSmall)
                     prompt.deletable.forEach { info ->
                         Text(
                             "${info.displayName} · ${info.sizeLabel}",
@@ -53,7 +60,15 @@ fun DeleteSourceDialog(model: EditorViewModel, prompt: DeletePrompt) {
             }
         },
         confirmButton = {
-            TextButton(onClick = { model.deleteImportedSources(true) }, enabled = prompt.canOffer) { Text("删除源文件") }
+            TextButton(onClick = {
+                val media = prompt.deletable.mapNotNull { it.mediaUri }.distinct()
+                if (media.isEmpty()) model.deleteImportedSources(true)
+                else {
+                    val request = runCatching { MediaStore.createDeleteRequest(context.contentResolver, media) }.getOrNull()
+                    if (request == null) model.deleteImportedSources(true)
+                    else deleteMedia.launch(IntentSenderRequest.Builder(request.intentSender).build())
+                }
+            }, enabled = prompt.canOffer) { Text("删除源文件") }
         },
         dismissButton = { TextButton(onClick = { model.deleteImportedSources(false) }) { Text("保留源文件") } }
     )

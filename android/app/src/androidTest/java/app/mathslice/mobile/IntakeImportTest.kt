@@ -106,7 +106,7 @@ class IntakeImportTest {
 
     @Test fun imageAndPdfImportTogetherInOneBatch() {
         val pdf = publish("pdf-3pages.pdf", "MathSliceTestIntake-mixed.pdf", "application/pdf")
-        val image = publish("1.webp", "MathSliceTestIntake-scan.webp", "image/webp")
+        val image = publish("a-src.webp", "MathSliceTestIntake-scan.webp", "image/webp")
         val pages = importAndWait(listOf(pdf, image))
         created += pages
         assertEquals("PDF 三页 + 一张图片", 4, pages.size)
@@ -127,7 +127,7 @@ class IntakeImportTest {
     }
 
     @Test fun deletePromptOnlyOffersSourcesWithWriteAccess() {
-        val uri = publish("1.webp", "MathSliceTestIntake-delete.webp", "image/webp")
+        val uri = publish("a-src.webp", "MathSliceTestIntake-delete.webp", "image/webp")
         val pages = importAndWait(listOf(uri))
         created += pages
         assertEquals(1, pages.size)
@@ -143,7 +143,7 @@ class IntakeImportTest {
     }
 
     @Test fun cancelledDeleteReasonIsReportedNotThrown() {
-        val uri = publish("1.webp", "MathSliceTestIntake-keep.webp", "image/webp")
+        val uri = publish("a-src.webp", "MathSliceTestIntake-keep.webp", "image/webp")
         val pages = importAndWait(listOf(uri))
         created += pages
         compose.runOnIdle { model.deleteImportedSources(false) }

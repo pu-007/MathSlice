@@ -264,8 +264,6 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         val parts = mutableListOf("已导入 ${result.importedCount} 张")
         if (result.failures.isNotEmpty()) parts += result.failures.joinToString("；")
         tell(parts.joinToString("；"))
-        // Deleting the source is a separate, explicit decision. Only offer it when the provider
-        // actually granted write access, and never when nothing was imported.
         if (result.importedCount == 0 || !mutable.value.preferences.askDeleteSource) return
         val prompt = app.mathslice.mobile.feature.DeletePrompt(
             deletable = result.sources.filter { it.deletable },
@@ -275,13 +273,17 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         if (prompt.total > 0) mutable.update { it.copy(intake = IntakeUiState(prompt = prompt)) }
     }
 
-    fun deleteImportedSources(remove: Boolean) {
+    fun deleteImportedSources(remove: Boolean, mediaDeleted: Boolean = false) {
         val prompt = mutable.value.intake.prompt ?: return
         if (!remove) { mutable.update { it.copy(intake = IntakeUiState()) }; return }
         viewModelScope.launch {
             val errors = mutableListOf<String>()
             prompt.deletable.forEach { info ->
-                intake.deleteSource(info)?.let { reason -> errors += "${info.displayName}：$reason" }
+                if (info.mediaUri == null) {
+                    intake.deleteSource(info)?.let { reason -> errors += "${info.displayName}：$reason" }
+                } else if (!mediaDeleted) {
+                    errors += "${info.displayName}：未获得系统删除授权"
+                }
             }
             mutable.update { it.copy(intake = IntakeUiState(deleteError = errors.joinToString("；").ifEmpty { null })) }
             tell(if (errors.isEmpty()) "已删除 ${prompt.deletable.size} 个源文件" else "部分源文件保留：${errors.joinToString("；")}")
@@ -439,12 +441,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         if (rows.isEmpty()) { tell("未找到可靠的切分点，保留当前切线"); return }
         mutable.update { it.copy(autoRows = AutoRowsUndo(page.id, page.edit)) }
         edit(page.edit.copy(rows = rows))
-        val confidence = when {
-            result.confidence >= .65f -> "位置基本可信"
-            result.confidence >= .35f -> "位置大致可用，请核对"
-            else -> "仅供参考，请手动调整"
-        }
-        tell("自动 ${rows.size} 条横线（约 ${rows.size + 1} 题）· $confidence · 可一键恢复")
+        tell("自动生成 ${rows.size} 条横线，请检查并调整，可一键恢复")
     }
 
     /** Test seam: applies a known proposal through the production detection path. */

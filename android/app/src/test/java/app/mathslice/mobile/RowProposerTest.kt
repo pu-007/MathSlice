@@ -11,6 +11,12 @@ import org.junit.Test
  * never run through text.
  */
 class RowProposerTest {
+    @Test fun moreThanSevenQuestionsCanBeSeparated() {
+        val boxes = page(questions = 9, linesPerQuestion = 2, lineHeight = .012f, gap = .025f)
+        val proposal = RowProposer.propose(boxes, emptyList(), Bounds())
+        assertEquals(8, proposal.rows.size)
+    }
+
 
     /** A page with [questions] evenly spaced four-line blocks starting at [start]. */
     private fun page(

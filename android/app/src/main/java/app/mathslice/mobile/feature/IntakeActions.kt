@@ -99,7 +99,7 @@ class IntakeActions(
             }
             done += result.pages.size
             pages += outcome.pages
-            usedSources += info
+            if (outcome.failures.isEmpty() && outcome.pages.isNotEmpty()) usedSources += info
             failures += outcome.failures
             if (outcome.pages.isEmpty()) skipped += info.displayName
         }

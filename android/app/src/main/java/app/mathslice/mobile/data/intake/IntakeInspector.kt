@@ -6,6 +6,7 @@ import android.content.Intent
 import android.database.Cursor
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.provider.MediaStore
 import java.io.File
 
 /** What an incoming document is, decided from its MIME type and display name. */
@@ -39,7 +40,8 @@ data class SourceInfo(
     /** True when the file is still present and readable. */
     val readable: Boolean,
     /** Reason the source cannot be removed, shown verbatim in the UI. */
-    val deleteBlockedReason: String? = null
+    val deleteBlockedReason: String? = null,
+    val mediaUri: Uri? = null
 ) {
     val sizeLabel: String get() = when {
         sizeBytes <= 0 -> "大小未知"
@@ -72,13 +74,15 @@ class IntakeInspector(private val context: Context) {
         val flags = reportedFlags ?: grantedFlags(uri)
         val readable = runCatching { resolver.openInputStream(uri)?.use { true } ?: false }.getOrDefault(false)
         val writable = flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION != 0
+        val mediaUri = if (uri.authority == MediaStore.AUTHORITY) uri else
+            runCatching { MediaStore.getMediaUri(context, uri) }.getOrNull()
         val reason = when {
             !readable -> "无法读取来源，可能已被移动或授权已失效"
-            !writable -> "来源应用只授予了读取权限，无法删除原文件"
-            uri.scheme == "file" -> "本地文件由系统选择器提供，本应用不会直接删除"
+            uri.scheme == "file" -> "本地文件无法通过系统授权删除"
+            !writable && mediaUri == null -> "来源应用不支持授权删除原文件"
             else -> null
         }
-        return SourceInfo(uri, name, mime, kind, size, deletable = writable && readable && reason == null, readable = readable, deleteBlockedReason = reason)
+        return SourceInfo(uri, name, mime, kind, size, deletable = readable && reason == null, readable = readable, deleteBlockedReason = reason, mediaUri = mediaUri)
     }
 
     /** Permanent grants are only possible for documents the picker handed us. */

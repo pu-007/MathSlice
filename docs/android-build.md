@@ -1,47 +1,27 @@
-# 原生 Android 构建
+# Android 构建与调试
 
-## 工具与命令
+需要 `just`、JDK 21、Android SDK 37 和仓库内 Gradle Wrapper。通过 `JAVA_HOME` 指定 JDK，通过 `ANDROID_HOME` 或 `android/local.properties` 指定 SDK。首次构建可能下载 Gradle 依赖。
 
-Android SDK 37 / Build Tools 37、JDK 21、仓库内 Gradle Wrapper 9.8.2。不需要 Node.js、Capacitor 同步或 Web 产物。
+在仓库根目录执行 `just` 查看命令。
 
-```sh
-cd android
-JAVA_HOME=/usr/lib/jvm/java-21-openjdk ANDROID_HOME=/opt/android-sdk \
-  ./gradlew --init-script mirrors.init.gradle assembleDebug testDebugUnitTest lintDebug --no-daemon --console=plain
-```
+| 命令 | 用途 |
+| --- | --- |
+| `just build` | 构建可安装的 download 调试 APK，模型在应用内按需下载 |
+| `just bundled` | 校验并暂存默认模型，构建可离线安装的调试 APK |
+| `just release` | 构建经过优化的未签名 download release APK |
+| `just bundled-release` | 构建经过优化的未签名内置模型 release APK |
+| `just install` / `just install-bundled` | 构建并安装对应调试 APK |
+| `just run` / `just dev` | 启动应用 / 构建、安装并启动 |
+| `just test` / `just lint` | JVM 单元测试 / Android lint |
+| `just android-test` | 运行已连接设备上的 Android 测试 |
+| `just android-test app.mathslice.mobile.RowProposalQualityTest` | 运行指定设备测试类 |
+| `just logs` | 查看当前应用进程日志 |
+| `just clean` | 清理 Gradle 构建输出 |
 
-镜像 init script 仅添加工程级 Maven 仓库，不改系统配置。不需要镜像时可省略该参数。首次构建会下载固定版本依赖，不删除 wrapper 或依赖锁定来绕过网络/校验失败。
+构建命令会将 APK 复制到 `releases/`，文件名包含变体、构建类型和 ABI。Release 构建没有配置发行签名，不能直接安装或发布。
 
-```sh
-/opt/android-sdk/platform-tools/adb install -r android/app/build/outputs/apk/debug/app-debug.apk
-/opt/android-sdk/platform-tools/adb shell am start -n app.mathslice.mobile/.MainActivity
-```
+默认 ABI 为 `arm64-v8a`。构建和安装到 x86_64 模拟器时使用 `MATHSLICE_ABI=x86_64 just dev`。多个 adb 设备连接时可设置 `ANDROID_SERIAL`。需要指定 adb 可设置 `ADB` 环境变量。
 
-输出为可侧载调试 APK。release 构建启用 R8，但没有配置用户发行证书；生成的 unsigned release 不等于可商店发布。不要在仓库内保存签名密钥。
+`just models` 调用 `tests/fetch_models.py` 下载并校验默认模型，再复制到 bundled assets。模型文件不纳入版本控制。真实样例质量测试要求默认模型已存在于应用的模型目录，测试数据包括 `examples/` 和 `tests/fixtures/`。
 
-默认包含 arm64-v8a 手机和 x86_64 模拟器，JNI 在 APK 内压缩。仅构建 ARM64 可附加 `-PmathsliceAbi=arm64-v8a`，这会改变兼容设备范围。32 位设备当前不在默认 APK 范围内。
-
-## 原生回归
-
-本地模拟器已经运行且 `adb devices` 可见时：
-
-```sh
-cd android
-JAVA_HOME=/usr/lib/jvm/java-21-openjdk ANDROID_HOME=/opt/android-sdk \
-  ./gradlew --init-script mirrors.init.gradle connectedDebugAndroidTest --no-daemon --console=plain
-```
-
-`NativePipelineTest` 隔离创建测试项目，验证存储、备份、EXIF、灰度缓存、真实 PNG 输出、五张 WebP 与固定输入的基准。OCR 测试不联网：把校验过的模型按 `${key}.onnx` 放进应用私有目录 `files/native-validation-<key>.onnx`（`det_small`、`rec_small` 等）供测试复制；缺少文件时该用例自动跳过而不是静默下载。续传测试以 `rec_tiny` 为样本。基准输入已固定保存在 `tests/fixtures/`（从旧版实际基准只读提取），哈希见该目录 README，不随机替换后比较倍数。
-
-`ComposeEditorTest` 验证真实 Compose 点击、切线增删、模式切换、触摸画框和撤销/重做；只删除测试创建的项目。机器报告写入应用 `files/native-validation/`，可用 `adb exec-out run-as app.mathslice.mobile cat files/native-validation/performance.json` 导出。测试本地报告在 `android/app/build/reports/`。
-
-仓库根目录还提供安装并收集报告的统一入口：
-
-```sh
-MATHSLICE_MODEL=/path/to/verified/inference.onnx python -B tests/native_validation.py
-python -B tests/native_smoke.py
-```
-
-前者仅针对本地模拟器，验证所传模型的官方哈希，收集原生 JSON 并与旧版同输入基准比较；后者检查强停恢复并保存竖屏、横屏、深色大字号截图，结束恢复模拟器设置。
-
-截图使用 `adb exec-out screencap -p`，原生 UI 不支持旧版 WebView CDP 自动化。历史浏览器脚本放在 `legacy/v0.1/tests/`，不作为原生验收。
+测试报告位于 `android/app/build/reports/`。`tests/native_validation.py` 和 `tests/native_smoke.py` 提供额外的设备验证流程。

@@ -177,6 +177,11 @@ object QuestionNumberParser {
                 if (separator && next != null && next.isDigit()) {
                     // `5.03` is `5.(3)` with a lost bracket; anything else is arithmetic like 3.5.
                     val child = text.drop(i).takeWhile { it.isDigit() }.toIntOrNull()
+                    val suffix = text.drop(i).takeWhile { it.isDigit() }
+                    if (suffix.isNotEmpty() && text.getOrNull(i + suffix.length)?.let { it in CLOSE } == true) {
+                        tokens += Token(text.substring(start, i), value, QuestionNumber.Kind.DECIMAL, false)
+                        continue
+                    }
                     if (next == '0' && child != null && child >= 1) {
                         tokens += Token(text.substring(start, i), value, QuestionNumber.Kind.DECIMAL, false)
                         return tokens
@@ -188,6 +193,8 @@ object QuestionNumberParser {
                 tokens += Token(text.substring(start, i), value, kind, open || close)
                 continue
             }
+            if (i >= text.length) return tokens.ifEmpty { null }
+
 
             if (text[i] in LATIN) {
                 val letterStart = i

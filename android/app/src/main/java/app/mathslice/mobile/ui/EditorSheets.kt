@@ -157,7 +157,7 @@ private fun SettingsSheet(model: EditorViewModel, state: EditorUiState, host: Ed
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text("导入后询问删除源文件")
-            Text("分享或 PDF 导入完成后单独确认；默认关闭", style = MaterialTheme.typography.bodySmall)
+            Text("导入成功后单独确认，支持的媒体文件可请求系统授权", style = MaterialTheme.typography.bodySmall)
         }
         Switch(checked = state.preferences.askDeleteSource, onCheckedChange = { model.savePreferences(state.preferences.copy(askDeleteSource = it)) })
     }
