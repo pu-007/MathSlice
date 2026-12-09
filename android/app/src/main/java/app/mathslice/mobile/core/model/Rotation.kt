@@ -62,8 +62,10 @@ object RotationMath {
             val mapped = map(line)
             Cut(cut.id, if (horizontal == quarter) mapped.left else mapped.top)
         }
-        val rows = cuts(edit.rows, true)
-        val cols = cuts(edit.cols, false)
+        // A quarter turn can mirror an axis (p -> 1 - p). Cuts must stay ascending or validation
+        // rejects the saved edit with "切线数据无效".
+        val rows = cuts(edit.rows, true).sortedBy { it.position }
+        val cols = cuts(edit.cols, false).sortedBy { it.position }
         val oldIgnored = Geometry.regions(edit).filter { it.excluded }.map { bounds(it.bounds, rotation) }
         val rotated = edit.copy(
             rows = if (quarter) cols else rows,

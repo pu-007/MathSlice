@@ -42,7 +42,8 @@ object ProjectCodec {
         fun nullable(key: String) = if (value.isNull(key)) null else value.getString(key)
         val edit = value.getJSONObject("edit")
         fun cuts(key: String): List<Cut> = edit.getJSONArray(key).let { array ->
-            (0 until array.length()).map { i -> array.getJSONObject(i).let { Cut(it.getString("id"), it.getDouble("position").toFloat()) } }
+            // Edits saved before the rotation fix may hold descending cuts; sort so they still load.
+            (0 until array.length()).map { i -> array.getJSONObject(i).let { Cut(it.getString("id"), it.getDouble("position").toFloat()) } }.sortedBy { it.position }
         }
         val boxes = edit.optJSONArray("boxes") ?: JSONArray()
         val excluded = edit.getJSONArray("excluded")

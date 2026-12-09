@@ -5,6 +5,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -78,22 +79,18 @@ private fun PageEditor(model: EditorViewModel, state: EditorUiState, session: Ed
     val compact = isCompactHeight(LocalConfiguration.current)
     Column(modifier.padding(horizontal = 12.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(page.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-                Text(
-                    if (state.dirty) "尚未保存 · 点此重试" else "${page.width} × ${page.height} · 已保存在本机",
-                    Modifier.clickable(enabled = state.dirty, onClick = model::retrySave).padding(vertical = 4.dp),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (state.dirty) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
             Text(
-                "${Geometry.regions(page.edit).count { !it.excluded }} 个保留",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(end = 8.dp)
+                if (state.dirty) "尚未保存 · 点此重试" else "${Geometry.regions(page.edit).count { !it.excluded }} 个保留 · ${state.pageIndex + 1}/${state.active.size}",
+                Modifier.weight(1f).clickable(enabled = state.dirty, onClick = model::retrySave).padding(vertical = 12.dp),
+                style = MaterialTheme.typography.labelMedium,
+                color = if (state.dirty) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
             )
-            TextButton(onClick = model::archive, enabled = state.enabled && !state.dirty) { Text("回收") }
+            // One tap: the page goes to the recycle bin and, for a gallery pick, the album original too.
+            IconButton(
+                onClick = { model.archive() },
+                enabled = state.enabled && !state.dirty,
+                modifier = Modifier.testTag("deletePage").semantics { contentDescription = "删除图片" }
+            ) { Text("✕", style = MaterialTheme.typography.titleLarge) }
         }
         Box(
             Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
@@ -107,7 +104,7 @@ private fun PageEditor(model: EditorViewModel, state: EditorUiState, session: Ed
                     onToggle = model::toggle, onExport = { model.export(it) },
                     onDeleteRow = { id -> model.deleteCut(id); session.selected = null },
                     onDrawn = { session.tool = CanvasTool.EDIT },
-                    onCropped = {}, modifier = Modifier.fillMaxSize().testTag("pageCanvas")
+                    onCropped = {}, onSwipe = { model.navigate(it) }, modifier = Modifier.fillMaxSize().testTag("pageCanvas")
                 )
             } ?: CircularProgressIndicator()
         }
@@ -132,15 +129,22 @@ private fun PageEditor(model: EditorViewModel, state: EditorUiState, session: Ed
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun Thumbnail(model: EditorViewModel, page: Page, selected: Boolean, enabled: Boolean) {
     val bitmap by produceState<android.graphics.Bitmap?>(null, page.id) {
         value = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(model.thumbnailPath(page)) }
     }
     Surface(
-        onClick = { model.select(page.id) },
-        enabled = enabled,
-        modifier = Modifier.size(48.dp).semantics { contentDescription = "切换到 ${page.name}" },
+        // Tap switches page; long-press clears it from the queue (the album original is untouched).
+        modifier = Modifier.size(48.dp)
+            .combinedClickable(
+                enabled = enabled,
+                onClick = { model.select(page.id) },
+                onLongClickLabel = "移出队列",
+                onLongClick = { model.archive(page, removeSource = false) }
+            )
+            .semantics { contentDescription = "切换到 ${page.name}" },
         shape = RoundedCornerShape(8.dp),
         border = if (selected) androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null
     ) {

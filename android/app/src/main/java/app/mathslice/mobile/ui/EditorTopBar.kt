@@ -13,12 +13,12 @@ import app.mathslice.mobile.feature.EditorUiState
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun EditorTopBar(state: EditorUiState, onOpenTrash: () -> Unit, onOpenSettings: () -> Unit) {
+fun EditorTopBar(state: EditorUiState, onHome: () -> Unit, onOpenTrash: () -> Unit, onOpenSettings: () -> Unit) {
     TopAppBar(
         title = {
-            Column {
-                Text("MathSlice", fontWeight = FontWeight.SemiBold, fontSize = 22.sp)
-                Text("留出思考的空白", fontSize = 12.sp, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // One tap: back to the home screen with an empty queue.
+            TextButton(onClick = onHome, enabled = state.enabled) {
+                Text("主页", fontWeight = FontWeight.SemiBold, fontSize = 22.sp)
             }
         },
         actions = {

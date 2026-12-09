@@ -41,7 +41,7 @@ just release         # 构建优化并签名的 release APK
 默认构建 `arm64-v8a`，模拟器使用 `MATHSLICE_ABI=x86_64 just dev`。模型内置变体、设备测试和 APK 路径见 [构建说明](docs/android-build.md)。
 
 
-发布包写入 `releases/`，文件名带版本号，例如 `MathSlice-0.6.0-download-release-arm64-v8a.apk`。版本号只有一个来源：`android/app/version.properties`。
+发布包写入 `releases/`，文件名带版本号，例如 `MathSlice-0.6.1-download-release-arm64-v8a.apk`。版本号只有一个来源：`android/app/version.properties`。
 
 ## 项目结构
 

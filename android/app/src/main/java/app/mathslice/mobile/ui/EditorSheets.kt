@@ -147,21 +147,6 @@ private fun SettingsSheet(model: EditorViewModel, state: EditorUiState, host: Ed
         onValueChangeFinished = { model.savePreferences(state.preferences.copy(defaultRows = defaultRows.toInt())) },
         valueRange = 0f..16f, steps = 15, modifier = Modifier.semantics { contentDescription = "默认横线数量" }
     )
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text("全部保存后回收来源")
-            Text("本页所有保留区域成功才触发", style = MaterialTheme.typography.bodySmall)
-        }
-        Switch(checked = state.preferences.autoTrash, onCheckedChange = { model.savePreferences(state.preferences.copy(autoTrash = it)) })
-    }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text("导入后询问删除源文件")
-            Text("导入成功后单独确认，支持的媒体文件可请求系统授权", style = MaterialTheme.typography.bodySmall)
-        }
-        Switch(checked = state.preferences.askDeleteSource, onCheckedChange = { model.savePreferences(state.preferences.copy(askDeleteSource = it)) })
-    }
-    Action("照片与媒体管理授权", state.enabled) { host.manageMedia() }
     HorizontalDivider(Modifier.padding(vertical = 12.dp))
     Action("离线模型设置", state.enabled) { openSheet(Sheet.MODELS) }
     Action("导出全部项目备份", state.enabled) { host.exportBackup() }

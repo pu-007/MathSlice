@@ -74,8 +74,9 @@ class IntakeInspector(private val context: Context) {
         val flags = reportedFlags ?: grantedFlags(uri)
         val readable = runCatching { resolver.openInputStream(uri)?.use { true } ?: false }.getOrDefault(false)
         val writable = flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION != 0
-        val mediaUri = if (uri.authority == MediaStore.AUTHORITY) uri else
-            runCatching { MediaStore.getMediaUri(context, uri) }.getOrNull()
+        val mediaUri = (if (uri.authority == MediaStore.AUTHORITY) uri else
+            runCatching { MediaStore.getMediaUri(context, uri) }.getOrNull())
+            ?: if (kind == IntakeKind.IMAGE) findInMediaStore(name, size) else null
         val reason = when {
             !readable -> "无法读取来源，可能已被移动或授权已失效"
             uri.scheme == "file" -> "本地文件无法通过系统授权删除"
@@ -84,6 +85,24 @@ class IntakeInspector(private val context: Context) {
         }
         return SourceInfo(uri, name, mime, kind, size, deletable = readable && reason == null, readable = readable, deleteBlockedReason = reason, mediaUri = mediaUri)
     }
+
+    /**
+     * Fallback when the provider has no direct MediaStore mapping: a unique image with the same
+     * name and size is treated as the original. Needs photo read access; otherwise returns null.
+     */
+    private fun findInMediaStore(name: String, size: Long): Uri? = runCatching {
+        if (size <= 0) return@runCatching null
+        val collection = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
+        resolver.query(
+            collection,
+            arrayOf(MediaStore.Images.Media._ID),
+            "${MediaStore.Images.Media.DISPLAY_NAME} = ? AND ${MediaStore.Images.Media.SIZE} = ?",
+            arrayOf(name, size.toString()),
+            null
+        )?.use { cursor ->
+            if (cursor.count == 1 && cursor.moveToFirst()) android.content.ContentUris.withAppendedId(collection, cursor.getLong(0)) else null
+        }
+    }.getOrNull()
 
     /** Permanent grants are only possible for documents the picker handed us. */
     fun persist(uri: Uri) {

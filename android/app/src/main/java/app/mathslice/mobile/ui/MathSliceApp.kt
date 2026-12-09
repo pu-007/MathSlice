@@ -50,7 +50,7 @@ fun MathSliceApp(model: EditorViewModel, host: EditorHost) {
         Scaffold(
             snackbarHost = { SnackbarHost(snackbar) },
             topBar = {
-                EditorTopBar(state, onOpenTrash = { sheet = Sheet.TRASH }, onOpenSettings = { sheet = Sheet.SETTINGS })
+                EditorTopBar(state, onHome = model::clearQueue, onOpenTrash = { sheet = Sheet.TRASH }, onOpenSettings = { sheet = Sheet.SETTINGS })
             },
             bottomBar = { EditorBottomBar(model, state, host, session, openSheet = { sheet = it }) }
         ) { padding ->

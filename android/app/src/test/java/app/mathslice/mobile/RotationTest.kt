@@ -85,6 +85,16 @@ class RotationTest {
         Geometry.validate(rotated)
     }
 
+    @Test fun rotatedCutsStayAscendingSoSavedEditsValidate() {
+        val edit = Geometry.defaults(3).copy(cols = listOf(Cut("c1", .3f), Cut("c2", .6f)))
+        Rotation.entries.filter { it != Rotation.NONE }.forEach { turn ->
+            val rotated = RotationMath.page(page(edit), turn)
+            assertEquals(rotated.edit.rows.sortedBy { it.position }, rotated.edit.rows)
+            assertEquals(rotated.edit.cols.sortedBy { it.position }, rotated.edit.cols)
+            Geometry.validate(rotated)
+        }
+    }
+
     @Test fun rotateActionsCycleAndAreReversible() {
         assertEquals(Rotation.CLOCKWISE, Rotation.NONE.clockwise())
         assertEquals(Rotation.COUNTER_CLOCKWISE, Rotation.NONE.counterClockwise())

@@ -71,6 +71,7 @@ fun PageCanvas(
     onDeleteRow: (String) -> Unit,
     onDrawn: () -> Unit,
     onCropped: () -> Unit,
+    onSwipe: (Int) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val image = remember(bitmap) { bitmap.asImageBitmap() }
@@ -88,6 +89,7 @@ fun PageCanvas(
     val latestToggle by rememberUpdatedState(onToggle)
     val latestDeleteRow by rememberUpdatedState(onDeleteRow)
     val latestExport by rememberUpdatedState(onExport)
+    val latestSwipe by rememberUpdatedState(onSwipe)
     val latestCrop by rememberUpdatedState(onCropDraft)
     val currentCrop by rememberUpdatedState(cropDraft)
     val selection by rememberUpdatedState(selected)
@@ -148,6 +150,7 @@ fun PageCanvas(
             var completed = false
             var lastDownTime = down.uptimeMillis
             var last = start
+            var lastScreen = startScreen
             if (rect.contains(startScreen)) {
                 hit = when {
                     tool == CanvasTool.CROP -> {
@@ -191,6 +194,7 @@ fun PageCanvas(
                         val change = event.changes.firstOrNull { it.id == down.id } ?: run { cancelled = true; break }
                         lastDownTime = change.uptimeMillis
                         last = normalize(change.position, rect)
+                        lastScreen = change.position
                         moved = moved || (change.position - startScreen).getDistance() > viewConfiguration.touchSlop
                         if (moved && rect.contains(startScreen)) {
                             when (tool) {
@@ -258,6 +262,12 @@ fun PageCanvas(
                             } else latestToggle(region.id)
                         }
                     }
+                }
+                // A quick horizontal drag that grabbed no line or box (and isn't zoomed in) flips pages.
+                if (!cancelled && !multi && moved && hit == null && tool == CanvasTool.EDIT && zoom <= 1.05f) {
+                    val dx = lastScreen.x - startScreen.x
+                    val dy = lastScreen.y - startScreen.y
+                    if (abs(dx) > size.width * .18f && abs(dx) > abs(dy) * 2f) latestSwipe(if (dx < 0) 1 else -1)
                 }
                 completed = !cancelled && !multi
             } finally {

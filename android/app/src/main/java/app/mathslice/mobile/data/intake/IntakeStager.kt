@@ -81,7 +81,12 @@ class IntakeStager(
      * Commits staged pages through the same store path the picker uses, so identical images are
      * still deduplicated and every page keeps atomic manifest semantics.
      */
-    suspend fun commit(staged: StagedSource, defaultRows: Int, progress: (Int, Int) -> Unit): ImportOutcome = withContext(Dispatchers.IO) {
+    suspend fun commit(
+        staged: StagedSource,
+        defaultRows: Int,
+        linkSource: Boolean = true,
+        progress: (Int, Int) -> Unit
+    ): ImportOutcome = withContext(Dispatchers.IO) {
         val imported = mutableListOf<Page>()
         val failures = mutableListOf<String>()
         val info = staged.info
@@ -92,7 +97,9 @@ class IntakeStager(
                 // rendered from one) has no MediaStore entry of its own, so it must not inherit the
                 // PDF's URI: trashing it would delete the whole document instead of one page.
                 val directImage = info.kind == IntakeKind.IMAGE && staged.pages.size == 1
-                val media = if (directImage) store.mediaUriFor(info.uri) else null
+                // Only a gallery pick is linked to its original, so deleting the image in the app also
+                // removes the album copy. A shared file belongs to the sending app and is never touched.
+                val media = if (directImage && linkSource) info.mediaUri else null
                 store.importStream(
                     ByteArrayInputStream(page.bytes),
                     page.name,

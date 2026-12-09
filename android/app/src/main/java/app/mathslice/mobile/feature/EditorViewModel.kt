@@ -190,20 +190,13 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         showPreview(rotated.id)
     }
 
-    fun copyPrevious() {
-        val state = mutable.value
-        val current = state.page ?: return
-        val previous = state.active.getOrNull(state.pageIndex - 1) ?: return
-        edit(Geometry.copyGrid(previous.edit, current.edit))
-    }
-
     fun applyCrop(crop: Bounds) {
         val page = mutable.value.page ?: return
         edit(Geometry.crop(page.edit, crop, page.width, page.height))
     }
 
     /** A share that arrives while the app is busy is queued, never dropped on the floor. */
-    private val pendingImports = java.util.concurrent.ConcurrentLinkedQueue<Uri>()
+    private val pendingImports = java.util.concurrent.ConcurrentLinkedQueue<Pair<Uri, Boolean>>()
 
     /**
      * Imports images and PDFs from any entry point. PDFs are rasterized page by page and then take
@@ -213,24 +206,24 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
      * are buffered and picked up by [startImport] instead of being silently ignored, which used to
      * look like "the shared image did nothing".
      */
-    fun import(uris: List<Uri>) {
+    fun import(uris: List<Uri>, fromPicker: Boolean = true) {
         if (uris.isEmpty()) return
-        if (mutable.value.loading) { pendingImports += uris; return }
+        if (mutable.value.loading) { pendingImports.addAll(uris.map { it to fromPicker }); return }
         if (mutable.value.busy != null) {
-            pendingImports += uris
+            pendingImports.addAll(uris.map { it to fromPicker })
             tell("上一个任务结束后导入 ${uris.size} 张")
             return
         }
-        startImport(uris)
+        startImport(uris, fromPicker)
     }
 
-    private fun startImport(uris: List<Uri>) {
+    private fun startImport(uris: List<Uri>, fromPicker: Boolean) {
         val state = mutable.value
         if (state.dirty) { fail("编辑尚未保存，请先重试保存"); return }
         mutable.update { it.copy(busy = "准备导入…") }
         taskJob = viewModelScope.launch {
             try {
-                val result = intake.import(uris, mutable.value.preferences.defaultRows) { done, total ->
+                val result = intake.import(uris, mutable.value.preferences.defaultRows, fromPicker) { done, total ->
                     mutable.update { it.copy(busy = "导入 $done/$total…") }
                 }
                 if (result.pages.isNotEmpty()) {
@@ -238,7 +231,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                     showPreview(result.pages.last().id)
                     syncHistory()
                 }
-                summariseImport(result)
+                summariseImport(result, offerDelete = fromPicker)
             } catch (error: CancellationException) {
                 tell("导入已取消，已完成的页面保留")
             } catch (error: OutOfMemoryError) {
@@ -255,16 +248,18 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     /** Picks up shares that arrived during the previous import/save, so nothing is dropped. */
     private fun drainPendingImports() {
         if (pendingImports.isEmpty() || mutable.value.busy != null || mutable.value.loading) return
-        val queued = mutableListOf<Uri>()
+        val queued = mutableListOf<Pair<Uri, Boolean>>()
         while (true) queued += pendingImports.poll() ?: break
-        if (queued.isNotEmpty()) import(queued)
+        // Picker and share batches stay apart: only picker imports may offer to delete the original.
+        queued.groupBy({ it.second }, { it.first }).forEach { (fromPicker, group) -> import(group, fromPicker) }
     }
 
-    private fun summariseImport(result: app.mathslice.mobile.feature.IntakeResult) {
+    private fun summariseImport(result: app.mathslice.mobile.feature.IntakeResult, offerDelete: Boolean) {
         val parts = mutableListOf("已导入 ${result.importedCount} 张")
         if (result.failures.isNotEmpty()) parts += result.failures.joinToString("；")
         tell(parts.joinToString("；"))
-        if (result.importedCount == 0 || !mutable.value.preferences.askDeleteSource) return
+        // Always offered for gallery picks; never for files shared from another app.
+        if (result.importedCount == 0 || !offerDelete) return
         val prompt = app.mathslice.mobile.feature.DeletePrompt(
             deletable = result.sources.filter { it.deletable },
             blocked = result.sources.filterNot { it.deletable },
@@ -291,7 +286,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     /** Shares arrive as a single intent; the Activity forwards every URI here. */
-    fun importShared(uris: List<Uri>) = import(uris)
+    fun importShared(uris: List<Uri>) = import(uris, fromPicker = false)
 
     fun dismissIntake() { mutable.update { it.copy(intake = IntakeUiState()) } }
 
@@ -333,30 +328,62 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private suspend fun maybeArchive(page: Page) {
-        if (!mutable.value.preferences.autoTrash) return
         val kept = Geometry.regions(page.edit).filterNot { it.excluded }
         if (kept.isEmpty() || !kept.all { region -> page.exports.any { it.id == region.id && it.uri != null && it.error == null } }) return
-        val changed = actions.archive(page, automatic = true)
+        // Fully exported: the page leaves the queue on its own. The original is never touched here.
+        leaveQueue(page)
+        tell("已全部导出到 Pictures/MathSlice，已移出队列")
+    }
+
+    /** Moves a page to the app trash and, if it was selected, selects its neighbour instead. */
+    private suspend fun leaveQueue(page: Page): Page {
+        val index = mutable.value.active.indexOfFirst { it.id == page.id }
+        val changed = actions.archive(page, automatic = false)
         replace(changed)
-        requestSourceTrash?.invoke(changed, true, false)
+        history.drop(page.id)
+        if (mutable.value.snapshot.selectedId == page.id) {
+            val remaining = mutable.value.active
+            val next = remaining.getOrNull(index)?.id ?: remaining.lastOrNull()?.id
+            mutable.update { it.copy(snapshot = it.snapshot.copy(selectedId = next)) }
+            showPreview(next); syncHistory()
+            runCatching { actions.select(next) }
+        }
+        return changed
     }
 
     /** Set by the Activity: it owns the MediaStore consent dialog. */
     var requestSourceTrash: ((Page, Boolean, Boolean) -> Unit)? = null
 
-    fun archive() {
-        val page = mutable.value.page ?: return
+    /**
+     * The ✕ button. Moves the page to the app trash and, for a gallery pick, asks the system to
+     * trash the album original too. A long-press on a thumbnail passes [removeSource] = false and
+     * only clears the page from the queue.
+     */
+    fun archive(target: Page? = null, removeSource: Boolean = true) {
+        val page = target ?: mutable.value.page ?: return
         if (mutable.value.busy != null) return
         whenPageReady {
-            if (mutable.value.page?.id != page.id) return@whenPageReady
-            task("移入回收站…") {
-                val changed = actions.archive(page, automatic = false)
-                replace(changed)
-                val next = mutable.value.active.firstOrNull()?.id
-                mutable.update { it.copy(snapshot = it.snapshot.copy(selectedId = next)) }
-                showPreview(next); syncHistory()
-                requestSourceTrash?.invoke(changed, true, true)
-                tell("已移入应用回收站")
+            val current = mutable.value.snapshot.pages.firstOrNull { it.id == page.id && it.trashedAt == null }
+                ?: return@whenPageReady
+            task(if (removeSource) "删除图片…" else "移出队列…") {
+                val changed = leaveQueue(current)
+                if (removeSource && changed.mediaUri != null) requestSourceTrash?.invoke(changed, true, true)
+                tell(if (removeSource) "已移入回收站" else "已移出队列")
+            }
+        }
+    }
+
+    /** Home button: empties the queue. Pages go to the app trash, so nothing is lost for good. */
+    fun clearQueue() {
+        if (mutable.value.active.isEmpty() || mutable.value.busy != null) return
+        whenPageReady {
+            task("清空队列…") {
+                val archived = mutable.value.active.map { actions.archive(it, automatic = false) }
+                archived.forEach { replace(it); history.drop(it.id) }
+                mutable.update { it.copy(snapshot = it.snapshot.copy(selectedId = null), preview = null) }
+                syncHistory()
+                runCatching { actions.select(null) }
+                tell("已清空队列，${archived.size} 张已移入回收站")
             }
         }
     }

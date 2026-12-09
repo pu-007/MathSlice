@@ -35,7 +35,7 @@ class MainActivity : ComponentActivity() {
     private var pendingTrashAfterManage: Pair<String, Boolean>? = null
 
     private val images = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isNotEmpty()) importDocuments(uris)
+        if (uris.isNotEmpty()) importDocuments(uris, fromPicker = true)
     }
     private val backup = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { it?.let(model::backup) }
     private val restore = registerForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(model::restoreBackup) }
@@ -101,9 +101,10 @@ class MainActivity : ComponentActivity() {
     private fun Intent.streamList(): List<Uri> =
         getParcelableArrayListExtra<android.os.Parcelable>(Intent.EXTRA_STREAM)?.filterIsInstance<Uri>().orEmpty()
 
-    private fun importDocuments(uris: List<Uri>) {
+    /** [fromPicker] imports may offer to delete the original; shared files are never touched. */
+    private fun importDocuments(uris: List<Uri>, fromPicker: Boolean) {
         uris.forEach { uri -> runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } }
-        model.import(uris)
+        model.import(uris, fromPicker)
     }
 
     /** Waits until the ViewModel has finished loading so a cold-start share is not dropped. */
@@ -112,7 +113,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             model.state.first { !it.loading }
             pendingShare = null
-            importDocuments(uris)
+            importDocuments(uris, fromPicker = false)
         }
     }
 
@@ -163,13 +164,8 @@ class MainActivity : ComponentActivity() {
             model.tell("来源照片未关联相册，仅移入应用回收站")
             return
         }
-        // Restoring a previously trashed source needs no extra consent; trashing a new one does.
-        if (wanted && allowPrompt && !MediaStore.canManageMedia(this) && Build.VERSION.SDK_INT < 36) {
-            // Requesting media management is the only way to trash someone else's photo on older
-            // releases; Android 16+ shows the system dialog without the special access.
-            requestManageThenRetry(page, wanted)
-            return
-        }
+        // The system confirmation dialog is enough on its own; no detour through the special
+        // media-management settings page.
         if (trashPending != null) {
             model.tell("已有系统回收请求，本次来源照片保留")
             return

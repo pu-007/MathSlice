@@ -27,8 +27,8 @@ import app.mathslice.mobile.feature.EditorViewModel
  * backup) live in sheets; every editing action is one tap away:
  *
  * row 1 – mode, rotate, crop
- * row 2 – add row / draw box, add column, copy previous, export
- * row 3 – undo, redo, previous, page x/y, next, regions, import
+ * row 2 – add row / draw box, add column, export
+ * row 3 – undo, redo, regions, import (pages switch by swiping the canvas)
  *
  * "加横线" keeps its long-press shortcut: tap adds one manual line, long-press runs automatic
  * detection (content blocks + question numbers). Detection replaces the rows directly and shows a
@@ -146,11 +146,6 @@ private fun ActionRow(model: EditorViewModel, state: EditorUiState, page: Page, 
                 enabled = state.enabled,
                 modifier = Modifier.heightIn(min = 48.dp).testTag("addCol")
             ) { Text("加列") }
-            OutlinedButton(
-                onClick = model::copyPrevious,
-                enabled = state.enabled && state.pageIndex > 0,
-                modifier = Modifier.heightIn(min = 48.dp)
-            ) { Text("复制") }
         } else {
             OutlinedButton(
                 onClick = session::toggleDrawBox,
@@ -228,17 +223,7 @@ private fun NavigationRow(model: EditorViewModel, state: EditorUiState, host: Ed
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         TextButton(onClick = model::undo, enabled = state.enabled && state.canUndo, modifier = Modifier.heightIn(min = 44.dp)) { Text("撤销") }
         TextButton(onClick = model::redo, enabled = state.enabled && state.canRedo, modifier = Modifier.heightIn(min = 44.dp)) { Text("重做") }
-        TextButton(
-            onClick = { model.navigate(-1) },
-            enabled = state.enabled && !state.dirty && state.pageIndex > 0,
-            modifier = Modifier.heightIn(min = 44.dp).semantics { contentDescription = "上一张" }
-        ) { Text("‹") }
-        Text("${state.pageIndex + 1}/${state.active.size}", style = MaterialTheme.typography.labelMedium)
-        TextButton(
-            onClick = { model.navigate(1) },
-            enabled = state.enabled && !state.dirty && state.pageIndex < state.active.lastIndex,
-            modifier = Modifier.heightIn(min = 44.dp).semantics { contentDescription = "下一张" }
-        ) { Text("›") }
+        // Page switching is a swipe on the canvas or a tap on a thumbnail; no arrows needed.
         Spacer(Modifier.weight(1f))
         TextButton(onClick = { openSheet(Sheet.REGIONS) }, enabled = state.enabled, modifier = Modifier.heightIn(min = 44.dp)) { Text("区域") }
         TextButton(onClick = host.importImages, enabled = state.enabled, modifier = Modifier.heightIn(min = 44.dp)) { Text("导入") }

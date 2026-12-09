@@ -56,6 +56,7 @@ class IntakeActions(
     suspend fun import(
         uris: List<Uri>,
         defaultRows: Int,
+        linkSource: Boolean = true,
         progress: (Int, Int) -> Unit
     ): IntakeResult = withContext(Dispatchers.IO) {
         val distinct = uris.distinct()
@@ -94,7 +95,7 @@ class IntakeActions(
         var done = 0
         for ((info, result) in staged) {
             currentCoroutineContext().ensureActive()
-            val outcome = stager.commit(result, defaultRows) { index, _ ->
+            val outcome = stager.commit(result, defaultRows, linkSource) { index, _ ->
                 progress(done + index, totalPages)
             }
             done += result.pages.size
