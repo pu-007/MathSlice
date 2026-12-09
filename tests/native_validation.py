@@ -44,9 +44,6 @@ def main():
         if digest != HASH:
             raise RuntimeError('Model SHA-256 does not match official pinned model')
         seed(path, 'model.onnx')
-    backup = ARTIFACTS / 'legacy-backup.mathslice'
-    if backup.exists():
-        seed(backup, 'legacy.mathslice')
     output = adb('shell', 'am', 'instrument', '-w', '-e', 'class',
                  'app.mathslice.mobile.NativePipelineTest,app.mathslice.mobile.ComposeEditorTest',
                  f'{PACKAGE}.test/androidx.test.runner.AndroidJUnitRunner', timeout=600).decode()
@@ -54,11 +51,11 @@ def main():
     print(output)
     if not re.search(r'OK \(\d+ tests?\)', output) or 'FAILURES!!!' in output:
         raise RuntimeError('Native instrumentation failed; see artifacts/native-instrumentation.txt')
-    for name in ['performance', 'ui-performance', 'ocr', 'exif', 'png-pixels', 'migration', 'model-download']:
+    for name in ['performance', 'ui-performance', 'ocr', 'exif', 'png-pixels', 'model-download']:
         try:
             result = adb('exec-out', 'run-as', PACKAGE, 'cat', f'files/native-validation/{name}.json')
         except RuntimeError:
-            if name in {'migration', 'model-download'}:
+            if name == 'model-download':
                 continue
             raise
         (ARTIFACTS / f'native-{name}.json').write_bytes(result)

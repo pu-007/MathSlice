@@ -248,18 +248,6 @@ class NativePipelineTest {
         File(reports, "png-pixels.json").writeText(formats.toString(2))
     }
 
-    @Test fun legacyBackupMigratesWithoutChangingExistingProjects() = runBlocking {
-        val input = File(context.filesDir, "native-validation-legacy.mathslice")
-        Assume.assumeTrue("Seed the read-only legacy backup to test migration", input.isFile)
-        val main = ProjectStore(context)
-        val previous = main.load().pages
-        val count = input.inputStream().use { main.restore(it) }
-        val after = main.load().pages
-        assertTrue(after.containsAll(previous)); assertTrue(after.size >= 9)
-        assertEquals(0, input.inputStream().use { main.restore(it) })
-        File(reports, "migration.json").writeText(JSONObject().put("added", count).put("total", after.size).put("existingPreserved", true).put("reimportDuplicates", 0).toString(2))
-    }
-
     @Test fun exifOrientationsOneThroughEightPreservePreviewAndExportCoordinates() = runBlocking {
         val report = JSONArray()
         for (orientation in 1..8) {

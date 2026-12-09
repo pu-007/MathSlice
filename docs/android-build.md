@@ -8,17 +8,20 @@
 | --- | --- |
 | `just build` | 构建可安装的 download 调试 APK，模型在应用内按需下载 |
 | `just bundled` | 校验并暂存默认模型，构建可离线安装的调试 APK |
-| `just release` | 构建经过优化的未签名 download release APK |
-| `just bundled-release` | 构建经过优化的未签名内置模型 release APK |
+| `just release` | 构建优化并用本地调试密钥签名的 download release APK |
+| `just bundled-release` | 构建优化并签名的内置模型 release APK |
 | `just install` / `just install-bundled` | 构建并安装对应调试 APK |
 | `just run` / `just dev` | 启动应用 / 构建、安装并启动 |
 | `just test` / `just lint` | JVM 单元测试 / Android lint |
 | `just android-test` | 运行已连接设备上的 Android 测试 |
 | `just android-test app.mathslice.mobile.RowProposalQualityTest` | 运行指定设备测试类 |
 | `just logs` | 查看当前应用进程日志 |
-| `just clean` | 清理 Gradle 构建输出 |
+| `just clean` | 删除 Gradle 构建目录、`android/.gradle`、`android/captures`,并调用 `just prune` |
+| `just prune` | 只删除 `releases/` 中不属于当前版本的 APK |
 
-构建命令会将 APK 复制到 `releases/`，文件名包含变体、构建类型和 ABI。Release 构建没有配置发行签名，不能直接安装或发布。
+版本号只有一个来源：`android/app/version.properties`（`versionName` 与 `versionCode`），Gradle 和 `justfile` 都从这里读取。构建命令把 APK 复制到 `releases/`，命名形如 `MathSlice-0.6.0-download-release-arm64-v8a.apk`，并先删除同变体同版本的旧文件。
+
+Release 构建使用本机 `~/.android/debug.keystore` 签名，可以直接侧载并覆盖同签名的 debug 安装；这不是商店发行签名，正式发布前需要替换 `signingConfig` 并保护好密钥。
 
 默认 ABI 为 `arm64-v8a`。构建和安装到 x86_64 模拟器时使用 `MATHSLICE_ABI=x86_64 just dev`。多个 adb 设备连接时可设置 `ANDROID_SERIAL`。需要指定 adb 可设置 `ADB` 环境变量。
 

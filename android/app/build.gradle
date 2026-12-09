@@ -3,7 +3,9 @@ apply plugin: 'org.jetbrains.kotlin.plugin.compose'
 
 def junitVersion = rootProject.ext.junitVersion
 def androidxJunitVersion = rootProject.ext.androidxJunitVersion
-def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
+def versionProps = new Properties()
+file('version.properties').withInputStream { versionProps.load(it) }
+
 
 android {
     namespace = "app.mathslice.mobile"
@@ -12,8 +14,8 @@ android {
         applicationId "app.mathslice.mobile"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 510
-        versionName "0.5.1"
+        versionCode versionProps['versionCode'] as Integer
+        versionName versionProps['versionName']
         ndk {
             // Phones only by default. The emulator ABI is opt-in:
             //   ./gradlew assembleDebug -PmathsliceAbi=x86_64
@@ -49,6 +51,9 @@ android {
             minifyEnabled true
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            // Sideload packaging: sign with the local debug key so the APK installs and upgrades
+            // over an existing debug install. Replace this before publishing to a store.
+            signingConfig signingConfigs.debug
         }
     }
     flavorDimensions += 'models'

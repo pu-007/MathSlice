@@ -1,6 +1,8 @@
 # Android ABI can be overridden with MATHSLICE_ABI=x86_64.
 abi := env_var_or_default('MATHSLICE_ABI', 'arm64-v8a')
 adb := env_var_or_default('ADB', 'adb')
+# Single source of truth for the app version; also embedded in every published APK name.
+version := shell("grep '^versionName=' android/app/version.properties | cut -d= -f2")
 
 # List available commands.
 default:
@@ -10,13 +12,15 @@ default:
 build:
     cd android && ./gradlew assembleDownloadDebug -PmathsliceAbi={{abi}} --no-daemon --console=plain
     mkdir -p releases
-    cp android/app/build/outputs/apk/download/debug/app-download-debug.apk releases/MathSlice-download-debug-{{abi}}.apk
+    rm -f releases/MathSlice-{{version}}-download-debug-*.apk
+    cp android/app/build/outputs/apk/download/debug/app-download-debug.apk releases/MathSlice-{{version}}-download-debug-{{abi}}.apk
 
-# Build an unsigned, optimized release APK.
+# Build an optimized release APK signed with the local debug key.
 release:
     cd android && ./gradlew assembleDownloadRelease -PmathsliceAbi={{abi}} --no-daemon --console=plain
     mkdir -p releases
-    cp android/app/build/outputs/apk/download/release/app-download-release-unsigned.apk releases/MathSlice-download-release-unsigned-{{abi}}.apk
+    rm -f releases/MathSlice-{{version}}-download-release-*.apk
+    cp android/app/build/outputs/apk/download/release/app-download-release.apk releases/MathSlice-{{version}}-download-release-{{abi}}.apk
 
 # Download and verify the default models, then stage them for the bundled flavor.
 models:
@@ -28,13 +32,15 @@ models:
 bundled: models
     cd android && ./gradlew assembleBundledDebug -PmathsliceAbi={{abi}} --no-daemon --console=plain
     mkdir -p releases
-    cp android/app/build/outputs/apk/bundled/debug/app-bundled-debug.apk releases/MathSlice-bundled-debug-{{abi}}.apk
+    rm -f releases/MathSlice-{{version}}-bundled-debug-*.apk
+    cp android/app/build/outputs/apk/bundled/debug/app-bundled-debug.apk releases/MathSlice-{{version}}-bundled-debug-{{abi}}.apk
 
-# Build an unsigned optimized APK containing the default models.
+# Build an optimized release APK containing the default models.
 bundled-release: models
     cd android && ./gradlew assembleBundledRelease -PmathsliceAbi={{abi}} --no-daemon --console=plain
     mkdir -p releases
-    cp android/app/build/outputs/apk/bundled/release/app-bundled-release-unsigned.apk releases/MathSlice-bundled-release-unsigned-{{abi}}.apk
+    rm -f releases/MathSlice-{{version}}-bundled-release-*.apk
+    cp android/app/build/outputs/apk/bundled/release/app-bundled-release.apk releases/MathSlice-{{version}}-bundled-release-{{abi}}.apk
 
 # Run local JVM tests.
 test:
@@ -67,6 +73,13 @@ dev: install run
 logs:
     {{adb}} logcat --pid="$({{adb}} shell pidof app.mathslice.mobile | tr -d '\r')"
 
-# Remove Gradle build outputs.
+# Remove Gradle build products and APKs that are not part of this version.
 clean:
     cd android && ./gradlew clean --no-daemon --console=plain
+    rm -rf android/.gradle android/build android/app/build android/captures
+    just prune
+
+
+# Remove APKs in releases/ that do not belong to the current version.
+prune:
+    rm -f $(ls releases/*.apk 2>/dev/null | grep -v -- "-{{version}}-" || true)

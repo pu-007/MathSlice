@@ -1,7 +1,3 @@
-node_modules/
-dist/
-artifacts/
-.vite/
 android/.gradle/
 android/local.properties
 android/captures/
@@ -12,3 +8,4 @@ releases/*.apk
 *.onnx
 tests/models/
 android/app/src/bundled/assets/models/*.onnx
+artifacts/

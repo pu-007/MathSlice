@@ -24,7 +24,7 @@ MathSlice 是一个 Android 本地作业切题工具。导入扫描图片或 PDF
 
 ## 数据与备份
 
-原图、预览、编辑记录和回收站位于应用私有存储。卸载应用会删除这些数据。设置中可以导出或恢复 `.mathslice` 备份。旧 WebView 版本升级前请先阅读 [迁移说明](docs/migration.md)。
+原图、预览、编辑记录和回收站位于应用私有存储。卸载应用会删除这些数据。设置中可以导出或恢复 `.mathslice` 备份，备份格式与升级注意事项见 [备份与升级](docs/migration.md)。
 
 ## 构建
 
@@ -36,9 +36,12 @@ just build           # 构建可安装的调试 APK
 just dev             # 构建、安装并启动
 just test            # JVM 单元测试
 just lint            # Android lint
-```
+just release         # 构建优化并签名的 release APK
 
 默认构建 `arm64-v8a`，模拟器使用 `MATHSLICE_ABI=x86_64 just dev`。模型内置变体、设备测试和 APK 路径见 [构建说明](docs/android-build.md)。
+
+
+发布包写入 `releases/`，文件名带版本号，例如 `MathSlice-0.6.0-download-release-arm64-v8a.apk`。版本号只有一个来源：`android/app/version.properties`。
 
 ## 项目结构
 

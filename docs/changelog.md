@@ -1,5 +1,13 @@
 # 版本变化
 
+## v0.6.0
+
+- 自动横线放宽数量上限：最多 32 条切线，不再把多题页面压到 6 条以内；切口优先落在相邻文本块之间的空白带中部，只有低置信度切线才吸附到块边缘，避免切断行内公式。
+- 编号体系单一来源：`versionName`/`versionCode` 移到 `android/app/version.properties`，Gradle 与 `justfile` 共同读取，发布包名带上版本号。
+- Release 构建改用本地调试密钥签名，产物可以直接侧载并覆盖同签名安装。
+- 仓库清理：删除 v0.1 WebView 源码、历史文档归档、`artifacts/` 调试产物、旧 IndexedDB 迁移脚本和已完成的修复清单。
+- `just clean` 同时清理 Gradle 构建目录与 `releases/` 下的旧 APK；新增 `just prune` 只清理非当前版本的安装包。
+
 ## v0.5.1
 
 - **修复 release 包完全不可用**：`onnxruntime-mobile:1.18.0` 是 minimal build，读不了 `.onnx`
@@ -42,4 +50,4 @@
 - 后台原图裁切直接发布 MediaStore，移除 PNG → Base64 → 桥接传输，保留失败日志和重试。
 - 独立多矩形提取，可画框、移动、角点调整、忽略和导出；与切线状态分开，支持撤销/重做。
 - 底部主操作、48dp 触控目标、双指缩放、暗色主题、区域按钮与逐像素调线。
-- 提供旧 IndexedDB 只读备份工具；旧源码保存在 legacy，历史文档归档。
+- 当时提供过旧 IndexedDB 只读备份工具，源码保存在 legacy；这两者在 v0.6.0 已删除。
