@@ -1,7 +1,6 @@
 package app.mathslice.mobile.feature
 
 import android.graphics.Bitmap
-import android.net.Uri
 import app.mathslice.mobile.core.model.*
 import app.mathslice.mobile.data.ProjectStore
 import app.mathslice.mobile.data.model.ModelRepository
@@ -10,8 +9,6 @@ import app.mathslice.mobile.data.model.ModelSpec
 import app.mathslice.mobile.media.ExportOutcome
 import app.mathslice.mobile.media.NativeExporter
 import app.mathslice.mobile.ocr.OcrEngine
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -33,23 +30,7 @@ class EditorActions(
     suspend fun select(id: String?) = persistence.withLock { store.select(id) }
     suspend fun save(page: Page) = persistence.withLock { store.save(page) }
 
-    suspend fun import(uris: List<Uri>, defaultRows: Int, onProgress: (Int, Int) -> Unit): ImportResult {
-        val imported = mutableListOf<Page>()
-        val failures = mutableListOf<String>()
-        uris.distinct().forEachIndexed { index, uri ->
-            onProgress(index + 1, uris.size)
-            try {
-                imported += store.import(uri, defaultRows)
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                failures += error.message ?: "图片导入失败"
-            }
-        }
-        return ImportResult(imported, failures)
-    }
-
-    suspend fun preview(page: Page): Bitmap? = runCatching { store.preview(page) }.getOrNull()
+    suspend fun preview(page: Page): Bitmap = store.preview(page)
     fun original(page: Page): File = store.original(page)
     fun thumbnail(page: Page): File = store.thumbnailFile(page)
 
@@ -63,7 +44,7 @@ class EditorActions(
         return ExportOutcome(entries)
     }
 
-    suspend fun archive(page: Page, automatic: Boolean): Page {
+    suspend fun archive(page: Page): Page {
         val changed = page.copy(trashedAt = System.currentTimeMillis())
         persistence.withLock { store.save(changed) }
         return changed
@@ -83,11 +64,11 @@ class EditorActions(
     }
     suspend fun savePreferences(preferences: Preferences) = withContext(kotlinx.coroutines.Dispatchers.IO) { store.savePreferences(preferences) }
 
-    suspend fun backup(uri: Uri, resolver: android.content.ContentResolver) {
+    suspend fun backup(uri: android.net.Uri, resolver: android.content.ContentResolver) {
         requireNotNull(resolver.openOutputStream(uri, "w")) { "无法写入备份文件" }.use { store.backup(it) }
     }
 
-    suspend fun restoreBackup(uri: Uri, resolver: android.content.ContentResolver): Int {
+    suspend fun restoreBackup(uri: android.net.Uri, resolver: android.content.ContentResolver): Int {
         val count = requireNotNull(resolver.openInputStream(uri)) { "无法读取备份文件" }.use { store.restore(it) }
         return count
     }
@@ -103,5 +84,3 @@ class EditorActions(
     suspend fun recoverPending() = exporter.recoverPending()
     fun cancelDetection() = ocr.cancel()
 }
-
-data class ImportResult(val pages: List<Page>, val failures: List<String>)
