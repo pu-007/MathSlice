@@ -76,6 +76,8 @@ class RowProposerTest {
     }
 
     @Test fun singleQuestionPageProducesNoCuts() {
+        val derivation = List(10) { i -> Bounds(.1f, .1f + i * .045f, .9f, .125f + i * .045f) }
+        assertTrue(RowProposer.propose(derivation, emptyList(), Bounds()).rows.isEmpty())
         val proposal = RowProposer.propose(page(questions = 1, linesPerQuestion = 8), emptyList(), Bounds())
         assertTrue("均匀的一整题不应被切", proposal.rows.isEmpty())
         assertEquals(1, proposal.questions)

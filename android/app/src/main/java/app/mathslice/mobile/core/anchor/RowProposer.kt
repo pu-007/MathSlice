@@ -138,19 +138,19 @@ object RowProposer {
             if (questions < 2 || questions > MAX_QUESTIONS) continue
             val boundaries = ranges.dropLast(1).map { it.last }
             val boundaryGaps = boundaries.map { max(gaps[it], .0001f) }
-            val intra = gaps.filterIndexed { i, _ -> i !in boundaries }.ifEmpty { listOf(0f) }
+            val intra = gaps.filterIndexed { i, _ -> i !in boundaries }
+            if (intra.isEmpty() && boundaryGaps.min() < medianHeight * 1.5f) continue
             val intraMax = intra.maxOrNull() ?: 0f
             // Ratio form: how much a boundary stands out from the widest line gap it competes with.
             val separation = boundaryGaps.min() / max(intraMax, medianHeight * .15f)
             if (separation < 1.6f) continue
-            val countPenalty = 1f
             val agreement = if (anchorCuts.isEmpty()) 0f else {
                 boundaries.count { i ->
                     val cut = boundaryCuts[i]
                     anchorCuts.any { abs(it - cut) < ANCHOR_MATCH }
                 }.toFloat() / boundaries.size
             }
-            val score = separation.coerceIn(0f, 6f) * (1f + agreement * 1.5f) * countPenalty
+            val score = separation.coerceIn(0f, 6f) * (1f + agreement * 1.5f)
             if (best == null || score > best.score) {
                 best = Grouping(ranges, separation, agreement, score)
             }
