@@ -223,7 +223,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         mutable.update { it.copy(busy = "准备导入…") }
         taskJob = viewModelScope.launch {
             try {
-                val result = intake.import(uris, mutable.value.preferences.defaultRows, fromPicker) { done, total ->
+                val result = intake.import(uris, mutable.value.preferences.defaultRows, linkSource = fromPicker, shared = !fromPicker) { done, total ->
                     mutable.update { it.copy(busy = "导入 $done/$total…") }
                 }
                 if (result.pages.isNotEmpty()) {
@@ -258,14 +258,49 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         val parts = mutableListOf("已导入 ${result.importedCount} 张")
         if (result.failures.isNotEmpty()) parts += result.failures.joinToString("；")
         tell(parts.joinToString("；"))
-        // Always offered for gallery picks; never for files shared from another app.
-        if (result.importedCount == 0 || !offerDelete) return
-        val prompt = app.mathslice.mobile.feature.DeletePrompt(
-            deletable = result.sources.filter { it.deletable },
-            blocked = result.sources.filterNot { it.deletable },
-            importedPages = result.importedCount
-        )
-        if (prompt.total > 0) mutable.update { it.copy(intake = IntakeUiState(prompt = prompt)) }
+        // Shared files are never deleted and never prompt. Gallery picks follow the saved setting,
+        // and the user is only asked the very first time.
+        if (!offerDelete || result.importedCount == 0) return
+        val preferences = mutable.value.preferences
+        if (!preferences.deleteSourceAsked) {
+            val prompt = app.mathslice.mobile.feature.DeletePrompt(
+                deletable = result.sources.filter { it.deletable },
+                blocked = result.sources.filterNot { it.deletable },
+                importedPages = result.importedCount
+            )
+            if (prompt.total > 0) mutable.update { it.copy(intake = IntakeUiState(prompt = prompt)) }
+            return
+        }
+        if (preferences.deleteSource) deleteSources(result.sources.filter { it.deletable && it.mediaUri != null })
+    }
+
+    /**
+     * Removes the gallery originals through the system confirmation dialog. The answer is stored
+     * for next time, so the toast or the settings switch decides future imports.
+     */
+    private fun deleteSources(sources: List<SourceInfo>) {
+        val media = sources.mapNotNull { it.mediaUri }.distinct().map { it.toString() }
+        if (media.isEmpty() || requestSourceDelete == null) return
+        mutable.update { it.copy(busy = "删除源文件…") }
+        requestSourceDelete?.invoke(media, { deleted ->
+            viewModelScope.launch {
+                runCatching { mutable.value.preferences.copy(deleteSourceAsked = true, deleteSource = deleted).let { actions.savePreferences(it); mutable.update { s -> s.copy(preferences = it) } } }
+                mutable.update { it.copy(busy = null) }
+                tell(if (deleted) "已删除源文件" else "已保留源文件，可在设置中更改")
+            }
+        })
+    }
+
+    /** Set by the Activity: asks the system to delete [media] and reports whether it happened. */
+    var requestSourceDelete: ((List<String>, (Boolean) -> Unit) -> Unit)? = null
+
+    /** Answer to the first-run prompt; the choice is remembered in preferences. */
+    fun answerDeletePrompt(remove: Boolean, mediaDeleted: Boolean = false) {
+        viewModelScope.launch {
+            val updated = mutable.value.preferences.copy(deleteSourceAsked = true, deleteSource = remove)
+            runCatching { actions.savePreferences(updated); mutable.update { it.copy(preferences = updated) } }
+        }
+        deleteImportedSources(remove, mediaDeleted)
     }
 
     fun deleteImportedSources(remove: Boolean, mediaDeleted: Boolean = false) {
@@ -297,6 +332,36 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
             !it.excluded && (single == null || it.id == single) && (!failedOnly || snapshot.exports.any { e -> e.id == it.id && e.error != null })
         }
         if (regions.isEmpty()) { tell("没有可导出的保留区域"); return }
+        exportPage(snapshot, regions, failedOnly)
+    }
+
+    /**
+     * Exports every page in the queue at once. Each page keeps its own keep/ignore choices and its
+     * own rotation, so this is the "export the whole batch" shortcut behind a long-press.
+     */
+    fun exportQueue() {
+        val pages = mutable.value.active
+        if (pages.isEmpty()) { tell("队列是空的"); return }
+        if (mutable.value.dirty) { fail("编辑尚未保存，请重试保存后再导出"); return }
+        task("导出全部队列…") {
+            var saved = 0
+            var failed = 0
+            pages.forEachIndexed { index, item ->
+                mutable.update { it.copy(busy = "导出 ${index + 1}/${pages.size}…") }
+                val regions = Geometry.regions(item.edit).filterNot { it.excluded }
+                if (regions.isEmpty()) return@forEachIndexed
+                val outcome = actions.export(item, regions, onResult = { }) { _, _ -> }
+                val entries = if (item.exportRevision == item.revision) item.exports.map { old -> outcome.entries.firstOrNull { it.id == old.id } ?: old } else outcome.entries
+                val changed = item.copy(exports = entries, exportRevision = item.revision)
+                runCatching { actions.save(changed); replace(changed) }
+                saved += outcome.saved
+                failed += outcome.failed
+            }
+            tell("已导出 $saved 张到 Pictures/MathSlice" + if (failed > 0) "；$failed 张失败" else "")
+        }
+    }
+
+    private fun exportPage(snapshot: Page, regions: List<Region>, failedOnly: Boolean) {
         task("保存到相册…") {
             val partial = mutableListOf<ExportEntry>()
             val outcome = try {
@@ -355,16 +420,26 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     var requestSourceTrash: ((Page, Boolean, Boolean) -> Unit)? = null
 
     /**
-     * The ✕ button. Moves the page to the app trash and, for a gallery pick, asks the system to
-     * trash the album original too. A long-press on a thumbnail passes [removeSource] = false and
-     * only clears the page from the queue.
+     * The ✕ button. A page shared from another app is removed outright: it was never a gallery
+     * item of ours, so it does not belong in the app recycle bin. A gallery pick goes to the app
+     * recycle bin and, if [removeSource] is set, the system is asked to trash the album original
+     * as well. Long-pressing a thumbnail passes [removeSource] = false and only clears the queue.
      */
-    fun archive(target: Page? = null, removeSource: Boolean = true) {
+    fun deletePage(target: Page? = null, removeSource: Boolean = true) {
         val page = target ?: mutable.value.page ?: return
         if (mutable.value.busy != null) return
         whenPageReady {
             val current = mutable.value.snapshot.pages.firstOrNull { it.id == page.id && it.trashedAt == null }
                 ?: return@whenPageReady
+            if (current.shared) {
+                task("删除图片…", allowDirty = true) {
+                    actions.delete(current.id)
+                    history.drop(current.id)
+                    removeFromUi(setOf(current.id))
+                    tell("已删除分享导入的图片")
+                }
+                return@whenPageReady
+            }
             task(if (removeSource) "删除图片…" else "移出队列…") {
                 val changed = leaveQueue(current)
                 if (removeSource && changed.mediaUri != null) requestSourceTrash?.invoke(changed, true, true)
@@ -373,28 +448,51 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    /** Home button: empties the queue. Pages go to the app trash, so nothing is lost for good. */
+    /** Home button: empties the queue. Shared pages are removed, gallery picks go to the recycle bin. */
     fun clearQueue() {
         if (mutable.value.active.isEmpty() || mutable.value.busy != null) return
         whenPageReady {
             task("清空队列…") {
-                val archived = mutable.value.active.map { actions.archive(it, automatic = false) }
-                archived.forEach { replace(it); history.drop(it.id) }
-                mutable.update { it.copy(snapshot = it.snapshot.copy(selectedId = null), preview = null) }
-                syncHistory()
-                runCatching { actions.select(null) }
-                tell("已清空队列，${archived.size} 张已移入回收站")
+                val pages = mutable.value.active
+                val shared = pages.filter { it.shared }
+                val gallery = pages.filterNot { it.shared }
+                shared.forEach { actions.delete(it.id); history.drop(it.id) }
+                gallery.forEach { actions.archive(it, automatic = false) }
+                removeFromUi(pages.map { it.id }.toSet())
+                tell("已清空队列")
             }
         }
     }
 
-    fun restore(page: Page) = task("恢复图片…") {
+    /** Compatibility alias: instrumented tests and older callers use archive() for the ✕ action. */
+    fun archive() = deletePage()
+
+    /** Drops [ids] from the visible queue and selects the next live page. */
+    private fun removeFromUi(ids: Set<String>) {
+        val remaining = mutable.value.snapshot.pages.filterNot { it.id in ids }
+        val nextId = mutable.value.snapshot.selectedId?.takeIf { id -> remaining.any { it.id == id && it.trashedAt == null } }
+            ?: remaining.firstOrNull { it.trashedAt == null }?.id
+        mutable.update { it.copy(snapshot = it.snapshot.copy(pages = remaining, selectedId = nextId), preview = null) }
+        showPreview(nextId)
+        syncHistory()
+        viewModelScope.launch { runCatching { actions.select(nextId) } }
+    }
+
+    /** Brings a trashed page back into the queue with its edits. */
+    fun restoreEdit(page: Page) = task("恢复编辑…") {
         val changed = actions.restore(page)
         replace(changed)
         mutable.update { it.copy(snapshot = it.snapshot.copy(selectedId = changed.id)) }
         showPreview(changed.id); syncHistory()
-        if (page.sourceTrashed) requestSourceTrash?.invoke(changed, false, true)
-        tell("已恢复图片与编辑")
+        tell("已恢复编辑到队列")
+    }
+
+    /** Restores the album original from the system recycle bin, keeping the page in the app trash. */
+    fun restoreToAlbum(page: Page) {
+        val changed = page.mediaUri
+        if (changed == null) { tell("这张图片没有关联相册原图"); return }
+        if (!page.sourceTrashed) { tell("相册原图没有移动过"); return }
+        requestSourceTrash?.invoke(page, false, true)
     }
 
     fun sourceTrashResult(pageId: String, trashed: Boolean, changed: Boolean, message: String) {
@@ -426,7 +524,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         mutable.update { it.copy(snapshot = it.snapshot.copy(pages = remaining, selectedId = nextId), intake = IntakeUiState()) }
         showPreview(nextId)
         syncHistory()
-        tell("已删除应用副本，源文件不受影响")
+        tell("已彻底删除")
     }
 
     fun savePreferences(preferences: Preferences) {

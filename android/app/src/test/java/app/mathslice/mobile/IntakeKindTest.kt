@@ -35,9 +35,9 @@ class IntakeKindTest {
         assertNull(IntakeKind.of("application/zip", "backup.mathslice"))
     }
 
-    @Test fun deleteSourceIsOffByDefaultAndAsksFirst() {
+    @Test fun deleteSourceDefaultsToKeepAndAsksOnce() {
         val defaults = Preferences()
-        assertTrue("默认应在导入后单独询问", defaults.askDeleteSource)
+        assertFalse("默认假设不删除源文件", defaults.deleteSourceAsked)
         assertFalse("默认不删除源文件", defaults.deleteSource)
     }
 }

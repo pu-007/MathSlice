@@ -82,12 +82,25 @@ private fun TrashSheet(model: EditorViewModel, state: EditorUiState, close: () -
         Text("回收站是空的", Modifier.padding(vertical = 28.dp))
         return
     }
+    Text("侧栏图标回收到这里的图片。可分开恢复编辑或相册原图。", style = MaterialTheme.typography.bodySmall)
     state.trash.sortedByDescending { it.trashedAt }.forEach { item ->
         Text(item.name, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 12.dp))
-        Text(if (item.sourceTrashed) "来源已进入系统回收站" else "系统来源保留或未关联", style = MaterialTheme.typography.bodySmall)
+        Text(
+            when {
+                item.shared -> "分享导入的图片"
+                item.sourceTrashed -> "相册原图已移入系统回收站"
+                item.mediaUri != null -> "相册原图仍在"
+                else -> "没有关联相册原图"
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
         Row {
-            TextButton(onClick = { close(); model.restore(item) }, enabled = state.enabled) { Text("恢复") }
-            TextButton(onClick = { model.delete(item) }, enabled = state.enabled) { Text("删除应用副本") }
+            TextButton(onClick = { close(); model.restoreEdit(item) }, enabled = state.enabled) { Text("恢复编辑") }
+            if (item.mediaUri != null) {
+                TextButton(onClick = { model.restoreToAlbum(item) }, enabled = state.enabled && item.sourceTrashed) { Text("恢复相册原图") }
+            }
+            TextButton(onClick = { model.delete(item) }, enabled = state.enabled) { Text("彻底删除") }
         }
         HorizontalDivider()
     }
@@ -147,6 +160,17 @@ private fun SettingsSheet(model: EditorViewModel, state: EditorUiState, host: Ed
         onValueChangeFinished = { model.savePreferences(state.preferences.copy(defaultRows = defaultRows.toInt())) },
         valueRange = 0f..16f, steps = 15, modifier = Modifier.semantics { contentDescription = "默认横线数量" }
     )
+    HorizontalDivider(Modifier.padding(vertical = 12.dp))
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("导入后删除相册原图")
+            Text("只影响从相册选择的图片；分享导入的文件始终保留", style = MaterialTheme.typography.bodySmall)
+        }
+        Switch(
+            checked = state.preferences.deleteSource,
+            onCheckedChange = { model.savePreferences(state.preferences.copy(deleteSource = it, deleteSourceAsked = true)) }
+        )
+    }
     HorizontalDivider(Modifier.padding(vertical = 12.dp))
     Action("离线模型设置", state.enabled) { openSheet(Sheet.MODELS) }
     Action("导出全部项目备份", state.enabled) { host.exportBackup() }

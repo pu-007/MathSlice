@@ -57,6 +57,7 @@ class IntakeActions(
         uris: List<Uri>,
         defaultRows: Int,
         linkSource: Boolean = true,
+        shared: Boolean = !linkSource,
         progress: (Int, Int) -> Unit
     ): IntakeResult = withContext(Dispatchers.IO) {
         val distinct = uris.distinct()
@@ -95,7 +96,7 @@ class IntakeActions(
         var done = 0
         for ((info, result) in staged) {
             currentCoroutineContext().ensureActive()
-            val outcome = stager.commit(result, defaultRows, linkSource) { index, _ ->
+            val outcome = stager.commit(result, defaultRows, linkSource, shared) { index, _ ->
                 progress(done + index, totalPages)
             }
             done += result.pages.size

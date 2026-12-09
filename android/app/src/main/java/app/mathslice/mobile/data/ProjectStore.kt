@@ -58,8 +58,8 @@ class ProjectStore(
         defaultRows = preferencesFile.getInt("rows", 3).coerceIn(0, 16),
         autoTrash = preferencesFile.getBoolean("autoTrash", false),
         introduced = preferencesFile.getBoolean("introduced", false),
-        askDeleteSource = preferencesFile.getBoolean("askDeleteSource", true),
-        deleteSource = preferencesFile.getBoolean("deleteSource", false)
+        deleteSource = preferencesFile.getBoolean("deleteSource", false),
+        deleteSourceAsked = preferencesFile.getBoolean("deleteSourceAsked", false)
     )
 
     fun savePreferences(value: Preferences) {
@@ -68,8 +68,8 @@ class ProjectStore(
                 .putInt("rows", value.defaultRows)
                 .putBoolean("autoTrash", value.autoTrash)
                 .putBoolean("introduced", value.introduced)
-                .putBoolean("askDeleteSource", value.askDeleteSource)
                 .putBoolean("deleteSource", value.deleteSource)
+                .putBoolean("deleteSourceAsked", value.deleteSourceAsked)
                 .commit()
         ) { "设置保存失败" }
     }
@@ -172,6 +172,7 @@ class ProjectStore(
         defaultRows: Int = 3,
         sourceUri: String? = null,
         mediaUri: String? = null,
+        shared: Boolean = false,
         fingerprintOf: String? = null
     ): Page = withContext(Dispatchers.IO) {
         val id = newId()
@@ -200,7 +201,7 @@ class ProjectStore(
             val restored = mutex.withLock {
                 val existing = loadLocked().pages.firstOrNull { it.fingerprint == fingerprint }
                 if (existing != null && existing.trashedAt != null) {
-                    val live = existing.copy(trashedAt = null, sourceUri = sourceUri ?: existing.sourceUri, mediaUri = mediaUri ?: existing.mediaUri)
+                    val live = existing.copy(trashedAt = null, sourceUri = sourceUri ?: existing.sourceUri, mediaUri = mediaUri ?: existing.mediaUri, shared = existing.shared || shared)
                     val snapshot = loadLocked()
                     commit(snapshot.copy(pages = snapshot.pages.map { if (it.id == live.id) live else it }, selectedId = live.id))
                     live
@@ -228,7 +229,7 @@ class ProjectStore(
                 val page = Page(
                     id = id, name = name.take(240), width = width, height = height, fingerprint = fingerprint,
                     edit = Geometry.defaults(minOf(defaultRows, (height / 2 - 1).coerceAtLeast(0))),
-                    sourceUri = sourceUri, mediaUri = mediaUri, grayscale = grayscale
+                    sourceUri = sourceUri, mediaUri = mediaUri, shared = shared, grayscale = grayscale
                 )
                 created += previewFile(page)
                 created += thumbnailFile(page)

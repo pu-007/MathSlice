@@ -154,11 +154,20 @@ private fun ActionRow(model: EditorViewModel, state: EditorUiState, page: Page, 
             ) { Text(if (session.tool == CanvasTool.DRAW_BOX) "完成画框" else "画新框") }
         }
         Spacer(Modifier.weight(1f))
-        Button(
+        // Long-press exports every page in the queue at once.
+        Box(Modifier.combinedClickable(
+            enabled = state.enabled && !state.dirty,
+            onClickLabel = "导出本页",
+            onLongClickLabel = "导出全部队列",
             onClick = { model.export() },
-            enabled = state.enabled && !state.dirty && Geometry.regions(page.edit).any { !it.excluded },
-            modifier = Modifier.heightIn(min = 48.dp).testTag("exportAll")
-        ) { Text("导出") }
+            onLongClick = { model.exportQueue() }
+        )) {
+            Button(
+                onClick = { model.export() },
+                enabled = state.enabled && !state.dirty && Geometry.regions(page.edit).any { !it.excluded },
+                modifier = Modifier.heightIn(min = 48.dp).testTag("exportAll")
+            ) { Text("导出") }
+        }
     }
 }
 

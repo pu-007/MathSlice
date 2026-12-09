@@ -12,6 +12,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -47,7 +49,7 @@ fun EditorContent(
     when {
         state.loading -> Box(modifier, contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         page == null -> EmptyState(state, host, openSheet, modifier)
-        else -> PageEditor(model, state, session, page, modifier)
+        else -> PageEditor(model, state, session, page, openSheet, modifier)
     }
 }
 
@@ -75,22 +77,22 @@ private fun EmptyState(state: EditorUiState, host: EditorHost, openSheet: (Sheet
 }
 
 @Composable
-private fun PageEditor(model: EditorViewModel, state: EditorUiState, session: EditorSession, page: Page, modifier: Modifier) {
-    val compact = isCompactHeight(LocalConfiguration.current)
+private fun PageEditor(model: EditorViewModel, state: EditorUiState, session: EditorSession, page: Page, openSheet: (Sheet) -> Unit, modifier: Modifier) {
     Column(modifier.padding(horizontal = 12.dp)) {
+        // One compact row: keep count on the left; recycle bin and delete on the right.
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                if (state.dirty) "尚未保存 · 点此重试" else "${Geometry.regions(page.edit).count { !it.excluded }} 个保留 · ${state.pageIndex + 1}/${state.active.size}",
-                Modifier.weight(1f).clickable(enabled = state.dirty, onClick = model::retrySave).padding(vertical = 12.dp),
+                if (state.dirty) "尚未保存 · 点此重试" else "${Geometry.regions(page.edit).count { !it.excluded }} 个保留",
+                Modifier.weight(1f).clickable(enabled = state.dirty, onClick = model::retrySave).padding(vertical = 8.dp),
                 style = MaterialTheme.typography.labelMedium,
                 color = if (state.dirty) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
             )
-            // One tap: the page goes to the recycle bin and, for a gallery pick, the album original too.
             IconButton(
-                onClick = { model.archive() },
-                enabled = state.enabled && !state.dirty,
-                modifier = Modifier.testTag("deletePage").semantics { contentDescription = "删除图片" }
-            ) { Text("✕", style = MaterialTheme.typography.titleLarge) }
+                onClick = { openSheet(Sheet.TRASH) },
+                enabled = state.enabled,
+                modifier = Modifier.testTag("trashPage").semantics { contentDescription = "回收站" }
+            ) { Icon(Icons.Outlined.Delete, contentDescription = null) }
+            TextButton(onClick = { model.deletePage() }, enabled = state.enabled && !state.dirty) { Text("删除") }
         }
         Box(
             Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
@@ -108,21 +110,9 @@ private fun PageEditor(model: EditorViewModel, state: EditorUiState, session: Ed
                 )
             } ?: CircularProgressIndicator()
         }
-        if (!compact) {
-            Text(
-                when (session.tool) {
-                    CanvasTool.CROP -> "拖动橙色角点，或重新画保留范围"
-                    CanvasTool.DRAW_BOX -> "拖动画框 · 允许重叠，导出为独立图片"
-                    CanvasTool.EDIT -> if (page.edit.mode == EditMode.GRID) "拖线调整 · 点按忽略 · 长按导出 · 双指缩放" else "点按忽略 · 拖框移动 · 拖角缩放 · 长按导出"
-                },
-                Modifier.padding(vertical = 8.dp),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            if (state.active.size > 1) LazyRow(Modifier.height(52.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(state.active, key = { it.id }) { item ->
-                    Thumbnail(model, item, item.id == page.id, state.enabled && !state.dirty)
-                }
+        if (state.active.size > 1) LazyRow(Modifier.height(52.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(state.active, key = { it.id }) { item ->
+                Thumbnail(model, item, item.id == page.id, state.enabled && !state.dirty)
             }
         }
         Spacer(Modifier.height(4.dp))
@@ -142,7 +132,7 @@ private fun Thumbnail(model: EditorViewModel, page: Page, selected: Boolean, ena
                 enabled = enabled,
                 onClick = { model.select(page.id) },
                 onLongClickLabel = "移出队列",
-                onLongClick = { model.archive(page, removeSource = false) }
+                onLongClick = { model.deletePage(page, removeSource = false) }
             )
             .semantics { contentDescription = "切换到 ${page.name}" },
         shape = RoundedCornerShape(8.dp),

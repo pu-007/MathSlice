@@ -32,30 +32,22 @@ class MainActivity : ComponentActivity() {
     private lateinit var model: EditorViewModel
     private var trashPending: Pair<String, Boolean>? = null
     private var pendingShare: List<Uri>? = null
-    private var pendingTrashAfterManage: Pair<String, Boolean>? = null
+    /** Sources waiting for the "delete original?" answer; used only the first time. */
+    private var pendingDelete: ((Boolean) -> Unit)? = null
 
     private val images = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) importDocuments(uris, fromPicker = true)
     }
     private val backup = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { it?.let(model::backup) }
     private val restore = registerForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(model::restoreBackup) }
-    private val manage = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        val deferred = pendingTrashAfterManage
-        pendingTrashAfterManage = null
-        if (!MediaStore.canManageMedia(this)) {
-            model.tell("未获媒体管理授权，系统来源照片保留，应用回收站仍可恢复")
-            return@registerForActivityResult
-        }
-        if (deferred != null) {
-            val page = model.state.value.snapshot.pages.firstOrNull { it.id == deferred.first }
-            if (page != null && page.mediaUri != null) launchTrash(page, Uri.parse(page.mediaUri), deferred.second)
-            else model.tell("来源照片已不在队列，系统相册未改动")
-        } else {
-            model.tell("已允许媒体管理")
-        }
-    }
     private val photos = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
         if (granted.values.any { it }) openManage() else model.tell("未获照片读取授权，仍可通过系统选择器导入图片")
+    }
+    /** System dialog for deleting gallery originals during import, separate from trashing pages. */
+    private val deleteSources = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+        val callback = pendingDelete
+        pendingDelete = null
+        callback?.invoke(result.resultCode == Activity.RESULT_OK)
     }
     private val trash = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
         val pending = trashPending ?: return@registerForActivityResult
@@ -130,6 +122,7 @@ class MainActivity : ComponentActivity() {
         savedInstanceState?.getString("trashPage")?.let { trashPending = it to savedInstanceState.getBoolean("trashWanted") }
         model = ViewModelProvider(this)[EditorViewModel::class.java]
         model.requestSourceTrash = { page, wanted, allowPrompt -> runOnUiThread { requestTrash(page, wanted, allowPrompt) } }
+        model.requestSourceDelete = { media, done -> runOnUiThread { requestDelete(media, done) } }
         setContent {
             MathSliceApp(
                 model = model,
@@ -154,7 +147,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openManage() {
-        runCatching { manage.launch(Intent(Settings.ACTION_REQUEST_MANAGE_MEDIA, Uri.parse("package:$packageName"))) }
+        runCatching { startActivity(Intent(Settings.ACTION_REQUEST_MANAGE_MEDIA, Uri.parse("package:$packageName"))) }
             .onFailure { model.fail("系统未提供媒体管理入口，仍可导入和导出图片") }
     }
 
@@ -187,15 +180,18 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** Stores the pending request and asks for media management once, then retries. */
-    private fun requestManageThenRetry(page: Page, wanted: Boolean) {
-        pendingTrashAfterManage = page.id to wanted
-        if (MediaStore.canManageMedia(this)) {
-            pendingTrashAfterManage = null
-            launchTrash(page, Uri.parse(page.mediaUri), wanted)
-            return
-        }
-        requestManage()
+    /** Deletes gallery originals through the system dialog and reports the outcome back. */
+    private fun requestDelete(media: List<String>, done: (Boolean) -> Unit) {
+        val uris = media.map(Uri::parse)
+        runCatching { MediaStore.createDeleteRequest(contentResolver, uris) }
+            .onSuccess { request ->
+                pendingDelete = done
+                deleteSources.launch(IntentSenderRequest.Builder(request.intentSender).build())
+            }
+            .onFailure {
+                done(false)
+                model.tell("系统不允许删除来源照片，已保留")
+            }
     }
 
     private companion object {
@@ -211,7 +207,10 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        if (::model.isInitialized) model.requestSourceTrash = null
+        if (::model.isInitialized) {
+            model.requestSourceTrash = null
+            model.requestSourceDelete = null
+        }
         super.onDestroy()
     }
 }

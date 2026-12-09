@@ -47,6 +47,8 @@ data class Page(
     val fingerprint: String, val createdAt: Long = System.currentTimeMillis(),
     val edit: Edit = Edit(), val revision: Long = 0, val trashedAt: Long? = null,
     val sourceUri: String? = null, val mediaUri: String? = null, val sourceTrashed: Boolean = false,
+    /** True when the page arrived through a share/open intent rather than the in-app gallery picker. */
+    val shared: Boolean = false,
     val exports: List<ExportEntry> = emptyList(), val exportRevision: Long = -1,
     /** Detected at import: true only when every sampled pixel is neutral gray. */
     val grayscale: Boolean? = null
@@ -56,10 +58,13 @@ data class Preferences(
     val defaultRows: Int = 3,
     val autoTrash: Boolean = false,
     val introduced: Boolean = false,
-    /** Ask, on every shared/PDF import, whether to delete the source document. Off by default. */
-    val askDeleteSource: Boolean = true,
-    /** Remembered answer for the import screen; only used when [askDeleteSource] is false. */
-    val deleteSource: Boolean = false
+    /**
+     * What to do with the gallery original after importing. Only asked once; the answer is saved
+     * here and can be changed in settings. Only picker imports apply it; shared files are untouched.
+     */
+    val deleteSource: Boolean = false,
+    /** False until the user has been asked about deleting source files for the first time. */
+    val deleteSourceAsked: Boolean = false
 )
 
 /** Project list plus the id the user last looked at; list order is the queue order. */

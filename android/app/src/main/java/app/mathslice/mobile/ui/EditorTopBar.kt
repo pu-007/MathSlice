@@ -1,9 +1,13 @@
 package app.mathslice.mobile.ui
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -22,8 +26,8 @@ fun EditorTopBar(state: EditorUiState, onHome: () -> Unit, onOpenTrash: () -> Un
             }
         },
         actions = {
-            TextButton(onClick = onOpenTrash, enabled = state.enabled) {
-                Text(if (state.trash.isEmpty()) "回收站" else "回收站 ${state.trash.size}")
+            IconButton(onClick = onOpenTrash, enabled = state.enabled, modifier = Modifier.semantics { contentDescription = "回收站" }) {
+                Icon(Icons.Outlined.Delete, contentDescription = null)
             }
             TextButton(onClick = onOpenSettings, enabled = state.enabled) { Text("设置") }
         }

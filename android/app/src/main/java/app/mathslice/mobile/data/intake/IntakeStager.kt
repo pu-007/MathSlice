@@ -85,6 +85,7 @@ class IntakeStager(
         staged: StagedSource,
         defaultRows: Int,
         linkSource: Boolean = true,
+        shared: Boolean = false,
         progress: (Int, Int) -> Unit
     ): ImportOutcome = withContext(Dispatchers.IO) {
         val imported = mutableListOf<Page>()
@@ -105,7 +106,8 @@ class IntakeStager(
                     page.name,
                     defaultRows,
                     sourceUri = info.uri.toString(),
-                    mediaUri = media?.toString()
+                    mediaUri = media?.toString(),
+                    shared = shared
                 )
             }.onSuccess { imported += it }
                 .onFailure { failures += "${page.name}：${it.message ?: "导入失败"}" }

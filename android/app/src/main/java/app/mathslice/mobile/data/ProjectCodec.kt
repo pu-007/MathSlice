@@ -23,6 +23,7 @@ object ProjectCodec {
         put("fingerprint", page.fingerprint); put("createdAt", page.createdAt); put("revision", page.revision)
         put("trashedAt", page.trashedAt ?: JSONObject.NULL); put("sourceUri", page.sourceUri ?: JSONObject.NULL)
         put("mediaUri", page.mediaUri ?: JSONObject.NULL); put("sourceTrashed", page.sourceTrashed)
+        if (page.shared) put("shared", true)
         page.grayscale?.let { put("grayscale", it) }
         put("edit", JSONObject().apply {
             fun cuts(lines: List<Cut>) = JSONArray().apply { lines.forEach { put(JSONObject().put("id", it.id).put("position", it.position)) } }
@@ -55,6 +56,7 @@ object ProjectCodec {
             fingerprint = value.getString("fingerprint"), createdAt = value.getLong("createdAt"), revision = value.getLong("revision"),
             trashedAt = if (value.isNull("trashedAt")) null else value.getLong("trashedAt"),
             sourceUri = nullable("sourceUri"), mediaUri = nullable("mediaUri"), sourceTrashed = value.optBoolean("sourceTrashed"),
+            shared = value.optBoolean("shared"),
             grayscale = if (value.has("grayscale")) value.getBoolean("grayscale") else null,
             edit = Edit(
                 rows = cuts("rows"), cols = cuts("cols"),
