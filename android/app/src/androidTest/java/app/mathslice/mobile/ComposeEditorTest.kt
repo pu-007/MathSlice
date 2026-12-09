@@ -261,12 +261,19 @@ class ComposeEditorTest {
             try {
                 compose.runOnIdle { model.select(page.id) }
                 compose.waitUntil(15000) { model.state.value.page?.id == page.id && model.state.value.preview != null }
-                repeat(3) {
+                repeat(3) { run ->
+                    if (run > 0) {
+                        val archived = model.state.value.snapshot.pages.first { it.id == page.id }
+                        compose.runOnIdle { model.restoreEdit(archived) }
+                        compose.waitUntil(15000) { model.state.value.snapshot.pages.first { it.id == page.id }.trashedAt == null }
+                        compose.runOnIdle { model.select(page.id) }
+                        compose.waitUntil(15000) { model.state.value.page?.id == page.id && model.state.value.preview != null }
+                    }
                     val oldName = model.state.value.page!!.exports.firstOrNull()?.name
                     val started = System.nanoTime()
                     compose.onNodeWithTag("exportAll").performClick()
                     compose.waitUntil(15000) {
-                        val result = model.state.value.page
+                        val result = model.state.value.snapshot.pages.firstOrNull { it.id == page.id }
                         model.state.value.busy == null && result?.exports?.size == 4 &&
                             result.exports.first().name != oldName && result.exportRevision == result.revision
                     }
