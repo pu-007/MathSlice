@@ -244,7 +244,10 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                     mutable.update { it.copy(busy = "导入 $done/$total…") }
                 }
                 if (result.pages.isNotEmpty()) {
-                    mutable.update { it.copy(snapshot = it.snapshot.copy(pages = it.snapshot.pages + result.pages, selectedId = result.pages.last().id)) }
+                    mutable.update { state ->
+                        val pages = (state.snapshot.pages + result.pages).associateBy { it.id }.values.toList()
+                        state.copy(snapshot = state.snapshot.copy(pages = pages, selectedId = result.pages.last().id))
+                    }
                     showPreview(result.pages.last().id)
                     syncHistory()
                 }
