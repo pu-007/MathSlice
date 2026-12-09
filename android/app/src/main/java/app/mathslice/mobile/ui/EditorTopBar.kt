@@ -5,7 +5,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -38,6 +38,21 @@ fun EditorTopBar(model: EditorViewModel, state: EditorUiState, onHome: () -> Uni
                 }
                 TextButton(onClick = model::toggleSelecting, enabled = state.enabled) { Text("取消") }
             } else {
+                if (state.page != null) {
+                    var expanded by remember { mutableStateOf(false) }
+                    Box {
+                        TextButton(onClick = { expanded = true }, enabled = state.enabled && !state.dirty) { Text("操作") }
+                        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                            DropdownMenuItem(text = { Text("导出本页") }, onClick = { expanded = false; model.export() })
+                            DropdownMenuItem(text = { Text("导出全部队列") }, onClick = { expanded = false; model.exportQueue() })
+                            DropdownMenuItem(text = { Text("识别本页横线") }, onClick = { expanded = false; model.detectRows() })
+                            val page = state.page
+                            if (page != null && page.exportRevision == page.revision && page.exports.any { it.error != null }) {
+                                DropdownMenuItem(text = { Text("重试本页失败区域") }, onClick = { expanded = false; model.export(failedOnly = true) })
+                            }
+                        }
+                    }
+                }
                 IconButton(
                     onClick = { model.toggleSelecting() },
                     enabled = state.enabled && state.active.isNotEmpty(),

@@ -4,13 +4,10 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -178,7 +175,6 @@ private fun CompactButton(label: String, tag: String, enabled: Boolean, modifier
     ) { Text(label, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip) }
 }
 
-/** A filled action button whose long-press is detected from pointer timing, not onLongClick. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ExportButton(
@@ -188,7 +184,6 @@ private fun ExportButton(
     onTap: () -> Unit,
     onLongPress: () -> Unit
 ) {
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     Surface(
         shape = RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.primary,
@@ -196,31 +191,8 @@ private fun ExportButton(
         modifier = modifier
             .heightIn(min = 48.dp)
             .testTag("exportAll")
-            .pointerInput(enabled, canExport) {
-                if (!enabled) return@pointerInput
-                awaitEachGesture {
-                    val down = awaitFirstDown()
-                    var longPressFired = false
-                    var released = false
-                    while (!released) {
-                        val event = awaitPointerEvent()
-                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                        val held = change.uptimeMillis - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis
-                        if (held && (change.position - down.position).getDistance() > 24.dp.toPx()) { released = true; break }
-                        if (held && !longPressFired) {
-                            longPressFired = true
-                            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                            onLongPress()
-                            change.consume()
-                        }
-                        if (!change.pressed) {
-                            if (!longPressFired && canExport) onTap()
-                            released = true
-                        }
-                        if (!longPressFired) change.consume()
-                    }
-                }
-            }
+            .combinedClickable(enabled = enabled, onClickLabel = "导出本页", onLongClickLabel = "导出全部队列",
+                onClick = { if (canExport) onTap() }, onLongClick = onLongPress)
     ) {
         Box(Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
             Text("导出", style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
