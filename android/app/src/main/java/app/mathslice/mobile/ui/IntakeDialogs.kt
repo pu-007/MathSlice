@@ -26,7 +26,7 @@ fun DeleteSourceDialog(model: EditorViewModel, prompt: DeletePrompt) {
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("已导入 ${prompt.importedPages} 页。这里只是设置偏好，不会现在删除任何文件。")
-                Text("选择「全部导出后删除」后，当这一页的所有切片都成功导出，应用会请求系统把这次从相册选择的原图移入回收站。分享进来的文件不受影响。")
+                Text("选择「全部导出后删除」后，本页保留的切片全部保存成功时，系统会请你确认永久删除对应的相册原图。分享导入的文件始终保留。")
                 Text("之后可在设置中随时修改。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (prompt.deletable.isNotEmpty()) {
                     Text("可删除的相册原图：", style = MaterialTheme.typography.titleSmall)
