@@ -614,7 +614,8 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun applyAutoRows(page: Page, result: RowSuggestion) {
-        val rows = Geometry.withSuggestedRows(page.edit, result.rows, merge = false, page.width, page.height).rows
+        val suggested = Geometry.withSuggestedRows(page.edit, result.rows, merge = false, page.width, page.height)
+        val rows = suggested.rows
         if (rows.isEmpty()) { tell("未找到可靠的切分点，保留当前切线"); return }
         if (rows.size == page.edit.rows.size && rows.map { it.position } == page.edit.rows.map { it.position }) {
             tell("自动建议与当前切线一致，未做改动")
@@ -622,7 +623,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         }
         mutable.update { it.copy(autoRows = AutoRowsUndo(page.id, page.edit)) }
         // Runs inside the detection task, so it must bypass the busy guard to actually apply.
-        commitEdit(page, page.edit.copy(rows = rows), remember = true)
+        commitEdit(page, suggested, remember = true)
         tell("自动生成 ${rows.size} 条行线，请检查并调整，可一键恢复")
     }
 
@@ -646,10 +647,11 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                     if (bitmap != null) {
                         try {
                             val result = actions.ocr.analyze(bitmap, target.edit.crop) { }
-                            val rows = Geometry.withSuggestedRows(target.edit, result.rows, merge = false, target.width, target.height).rows
+                            val suggested = Geometry.withSuggestedRows(target.edit, result.rows, merge = false, target.width, target.height)
+                            val rows = suggested.rows
                             if (rows.isNotEmpty() && rows.map { it.position } != target.edit.rows.map { it.position }) {
                                 snapshots += AutoRowsSnapshot(target.id, target.edit)
-                                val changed = target.copy(edit = target.edit.copy(rows = rows), revision = target.revision + 1)
+                                val changed = target.copy(edit = suggested, revision = target.revision + 1)
                                 runCatching { Geometry.validate(changed); actions.save(changed); replace(changed); applied++ }
                             }
                         } finally {
