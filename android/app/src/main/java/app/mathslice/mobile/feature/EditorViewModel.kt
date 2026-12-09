@@ -119,7 +119,10 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
      */
     private fun commitEdit(page: Page, edit: Edit, remember: Boolean) {
         if (edit == page.edit) return
-        val changed = page.copy(edit = edit, revision = page.revision + 1)
+        val orientationChanged = page.edit.rotation != edit.rotation
+        val turn = Rotation.of(edit.rotation.quarterTurns - page.edit.rotation.quarterTurns)
+        val (width, height) = turn.size(page.width, page.height)
+        val changed = page.copy(width = width, height = height, edit = edit, revision = page.revision + 1)
         try {
             Geometry.validate(changed)
         } catch (error: Exception) {
@@ -130,6 +133,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         mutable.update { it.copy(dirty = true) }
         syncHistory()
         persist(changed)
+        if (orientationChanged) showPreview(changed.id)
     }
 
     private fun persist(page: Page) {
@@ -198,13 +202,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         val page = state.page ?: return
         if (state.busy != null) return
         val turn = if (clockwise) Rotation.CLOCKWISE else Rotation.COUNTER_CLOCKWISE
-        val rotated = RotationMath.page(page, turn).copy(revision = page.revision + 1)
-        history.of(page.id).push(page.edit, rotated.edit)
-        replace(rotated)
-        mutable.update { it.copy(dirty = true, preview = null) }
-        syncHistory()
-        persist(rotated)
-        showPreview(rotated.id)
+        edit(RotationMath.page(page, turn).edit)
     }
 
     fun applyCrop(crop: Bounds) {
