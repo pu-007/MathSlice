@@ -36,8 +36,10 @@ class MainActivity : ComponentActivity() {
     private var pendingDelete: ((Boolean) -> Unit)? = null
 
     private val images = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isNotEmpty()) importDocuments(uris, fromPicker = true)
+        if (uris.isNotEmpty()) importDocuments(uris, fromPicker = true, autoDetect = smartImport)
     }
+    /** True while the pending picker result came from the home "smart import" button. */
+    private var smartImport = false
     private val backup = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { it?.let(model::backup) }
     private val restore = registerForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(model::restoreBackup) }
     private val photos = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
@@ -94,9 +96,9 @@ class MainActivity : ComponentActivity() {
         getParcelableArrayListExtra<android.os.Parcelable>(Intent.EXTRA_STREAM)?.filterIsInstance<Uri>().orEmpty()
 
     /** [fromPicker] imports may offer to delete the original; shared files are never touched. */
-    private fun importDocuments(uris: List<Uri>, fromPicker: Boolean) {
+    private fun importDocuments(uris: List<Uri>, fromPicker: Boolean, autoDetect: Boolean = false) {
         uris.forEach { uri -> runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } }
-        model.import(uris, fromPicker)
+        model.import(uris, fromPicker, autoDetect)
     }
 
     /** Waits until the ViewModel has finished loading so a cold-start share is not dropped. */
@@ -127,7 +129,8 @@ class MainActivity : ComponentActivity() {
             MathSliceApp(
                 model = model,
                 host = EditorHost(
-                    importImages = { images.launch(IMPORT_MIME_TYPES) },
+                    importImages = { smartImport = false; images.launch(IMPORT_MIME_TYPES) },
+                    smartImport = { smartImport = true; images.launch(IMPORT_MIME_TYPES) },
                     manageMedia = ::requestManage,
                     exportBackup = { backup.launch("MathSlice-${System.currentTimeMillis()}.mathslice") },
                     restoreBackup = { restore.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }

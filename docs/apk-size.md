@@ -45,7 +45,7 @@ MATHSLICE_ABI=x86_64 just build
 ## 检查方法
 
 ```sh
-unzip -l releases/MathSlice-0.7.0-download-release-arm64-v8a.apk \
+unzip -l releases/MathSlice-0.7.1-download-release-arm64-v8a.apk \
   | sort -k1 -nr | head -20
 ```
 

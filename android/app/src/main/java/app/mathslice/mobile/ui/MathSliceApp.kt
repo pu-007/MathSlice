@@ -29,6 +29,8 @@ private val DarkColors = darkColorScheme(
 /** Host callbacks the Activity owns because they need system pickers or permissions. */
 data class EditorHost(
     val importImages: () -> Unit,
+    /** Imports the picked files and then runs automatic row detection on the whole queue. */
+    val smartImport: () -> Unit,
     val manageMedia: () -> Unit,
     val exportBackup: () -> Unit,
     val restoreBackup: () -> Unit

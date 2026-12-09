@@ -213,7 +213,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     /** A share that arrives while the app is busy is queued, never dropped on the floor. */
-    private val pendingImports = java.util.concurrent.ConcurrentLinkedQueue<Pair<Uri, Boolean>>()
+    private val pendingImports = java.util.concurrent.ConcurrentLinkedQueue<Triple<Uri, Boolean, Boolean>>()
 
     /**
      * Imports images and PDFs from any entry point. PDFs are rasterized page by page and then take
@@ -223,20 +223,21 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
      * are buffered and picked up by [startImport] instead of being silently ignored, which used to
      * look like "the shared image did nothing".
      */
-    fun import(uris: List<Uri>, fromPicker: Boolean = true) {
+    fun import(uris: List<Uri>, fromPicker: Boolean = true, autoDetect: Boolean = false) {
         if (uris.isEmpty()) return
-        if (mutable.value.loading) { pendingImports.addAll(uris.map { it to fromPicker }); return }
+        if (mutable.value.loading) { pendingImports.addAll(uris.map { Triple(it, fromPicker, autoDetect) }); return }
         if (mutable.value.busy != null) {
-            pendingImports.addAll(uris.map { it to fromPicker })
+            pendingImports.addAll(uris.map { Triple(it, fromPicker, autoDetect) })
             tell("上一个任务结束后导入 ${uris.size} 张")
             return
         }
-        startImport(uris, fromPicker)
+        startImport(uris, fromPicker, autoDetect)
     }
 
-    private fun startImport(uris: List<Uri>, fromPicker: Boolean) {
+    private fun startImport(uris: List<Uri>, fromPicker: Boolean, autoDetect: Boolean = false) {
         val state = mutable.value
         if (state.dirty) { fail("编辑尚未保存，请先重试保存"); return }
+        var detectAfterImport = false
         mutable.update { it.copy(busy = "准备导入…") }
         taskJob = viewModelScope.launch {
             try {
@@ -249,6 +250,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                     syncHistory()
                 }
                 summariseImport(result, offerDelete = fromPicker)
+                if (autoDetect && result.pages.isNotEmpty()) detectAfterImport = true
             } catch (error: CancellationException) {
                 tell("导入已取消，已完成的页面保留")
             } catch (error: OutOfMemoryError) {
@@ -257,6 +259,11 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                 fail(error.message ?: "导入失败，请重试")
             } finally {
                 mutable.update { it.copy(busy = null, models = actions.modelStates()) }
+                if (detectAfterImport) {
+                    detectAfterImport = false
+                    val detectorReady = mutable.value.models.any { it.spec.key == mutable.value.selectedModel.detectorKey && it.available }
+                    if (detectorReady) detectQueue() else tell("已导入，自动识别需要先下载检测模型")
+                }
                 drainPendingImports()
             }
         }
@@ -265,10 +272,12 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     /** Picks up shares that arrived during the previous import/save, so nothing is dropped. */
     private fun drainPendingImports() {
         if (pendingImports.isEmpty() || mutable.value.busy != null || mutable.value.loading) return
-        val queued = mutableListOf<Pair<Uri, Boolean>>()
+        val queued = mutableListOf<Triple<Uri, Boolean, Boolean>>()
         while (true) queued += pendingImports.poll() ?: break
         // Picker and share batches stay apart: only picker imports may offer to delete the original.
-        queued.groupBy({ it.second }, { it.first }).forEach { (fromPicker, group) -> import(group, fromPicker) }
+        queued.groupBy({ it.second to it.third }, { it.first }).forEach { (flags, group) ->
+            import(group, fromPicker = flags.first, autoDetect = flags.second)
+        }
     }
 
     private fun summariseImport(result: app.mathslice.mobile.feature.IntakeResult, offerDelete: Boolean) {

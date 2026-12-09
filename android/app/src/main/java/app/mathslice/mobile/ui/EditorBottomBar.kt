@@ -55,10 +55,10 @@ fun EditorBottomBar(
             Surface(tonalElevation = 3.dp) {
                 Row(Modifier.navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
                     Button(
-                        onClick = host.importImages,
+                        onClick = host.smartImport,
                         enabled = state.enabled,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
-                    ) { Text("导入图片或 PDF") }
+                    ) { Text("智能导入（自动识别）") }
                 }
             }
         }

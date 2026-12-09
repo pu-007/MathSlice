@@ -9,6 +9,7 @@ MathSlice 是一个 Android 本地作业切题工具。导入扫描图片或 PDF
 ## 导入与原文件
 
 - 在应用内多选 JPEG、PNG、WebP、HEIC 或 PDF，或通过其他应用的分享、打开方式导入。
+- 首页底栏「智能导入」在导入后自动对队列运行行识别；屏幕中间的导入只导入，不自动识别。
 - PDF 使用 Android `PdfRenderer` 渲染，每页进入同一图片队列。单份最多 40 页，一次最多 60 页。
 - 原图复制到应用私有目录。首次从相册选择图片时会询问「是否在全部导出后删除相册原图」，选择会被记住，之后可在设置中修改。分享导入的文件始终保留原图。删除只在这一页的全部切片导出成功后进行，通过系统确认框移除相册原图。
 - 分享进来的图片和 PDF 不关联相册原图，也不会提示删除；在应用里删除它们只影响应用副本。
@@ -55,7 +56,7 @@ just release         # 构建优化并签名的 release APK
 默认构建 `arm64-v8a`，模拟器使用 `MATHSLICE_ABI=x86_64 just dev`。模型内置变体、设备测试和 APK 路径见 [构建说明](docs/android-build.md)。
 
 
-发布包写入 `releases/`，文件名带版本号，例如 `MathSlice-0.7.0-download-release-arm64-v8a.apk`。版本号只有一个来源：`android/app/version.properties`。
+发布包写入 `releases/`，文件名带版本号，例如 `MathSlice-0.7.1-download-release-arm64-v8a.apk`。版本号只有一个来源：`android/app/version.properties`。
 
 ## 项目结构
 
