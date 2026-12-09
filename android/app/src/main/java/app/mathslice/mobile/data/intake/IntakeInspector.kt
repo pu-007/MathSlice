@@ -8,6 +8,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import android.provider.MediaStore
 import java.io.File
+import kotlinx.coroutines.ensureActive
 
 /** What an incoming document is, decided from its MIME type and display name. */
 enum class IntakeKind(val mimePrefixes: List<String>, val extensions: List<String>) {
@@ -104,11 +105,21 @@ class IntakeInspector(private val context: Context) {
         if (removed > 0) null else "来源应用拒绝删除，文件已保留"
     }.getOrElse { "来源应用拒绝删除，文件已保留（${it.message ?: "未知原因"}）" }
 
-    fun copyToCache(uri: Uri, name: String): File {
-        val safe = name.replace(Regex("[^\\p{L}\\p{N}._-]"), "_").take(64).ifBlank { "shared" }
-        val target = File(context.cacheDir, "intake-${System.nanoTime()}-$safe")
+    suspend fun copyToCache(uri: Uri, directory: File, limit: Long): File {
+        val target = File.createTempFile("source", null, directory)
         requireNotNull(resolver.openInputStream(uri)) { "无法打开来源文件" }.use { input ->
-            target.outputStream().use { output -> input.copyTo(output) }
+            target.outputStream().use { output ->
+                val buffer = ByteArray(64 * 1024)
+                var total = 0L
+                while (true) {
+                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    total += n
+                    require(total <= limit) { "文件超过暂存大小限制" }
+                    output.write(buffer, 0, n)
+                }
+            }
         }
         return target
     }

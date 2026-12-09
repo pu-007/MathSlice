@@ -6,6 +6,7 @@ import app.mathslice.mobile.data.intake.IntakeInspector
 import app.mathslice.mobile.data.intake.IntakeStager
 import app.mathslice.mobile.data.intake.SourceInfo
 import app.mathslice.mobile.data.intake.StagedSource
+import app.mathslice.mobile.data.intake.PageLimitExceeded
 import app.mathslice.mobile.core.model.Page
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -60,36 +61,42 @@ class IntakeActions(
         shared: Boolean = !linkSource,
         progress: (Int, Int) -> Unit
     ): IntakeResult = withContext(Dispatchers.IO) {
+        val directory = java.nio.file.Files.createTempDirectory(store.appContext().cacheDir.toPath(), "intake-").toFile()
+        try {
+            importBatch(uris, defaultRows, linkSource, shared, progress, directory)
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    private suspend fun importBatch(uris: List<Uri>, defaultRows: Int, linkSource: Boolean, shared: Boolean,
+                                    progress: (Int, Int) -> Unit, directory: java.io.File): IntakeResult {
         val distinct = uris.distinct()
         val infos = distinct.map(::inspect)
         val failures = mutableListOf<String>()
         val skipped = mutableListOf<String>()
         val staged = mutableListOf<Pair<SourceInfo, StagedSource>>()
 
+        var totalPages = 0
         for (info in infos) {
             currentCoroutineContext().ensureActive()
             if (!info.readable) {
                 failures += "${info.displayName}：${info.deleteBlockedReason ?: "无法读取"}"
                 continue
             }
-            val result = stager.stage(info)
+            val result = try {
+                stager.stage(info, directory, MAX_IMPORTED_PAGES - totalPages)
+            } catch (_: PageLimitExceeded) {
+                return IntakeResult(emptyList(), failures + "本次超过 $MAX_IMPORTED_PAGES 页上限，请分批导入", emptyList(), skipped)
+            }
             if (!result.usable) {
                 failures += "${info.displayName}：${result.error ?: "解析失败"}"
                 continue
             }
             staged += info to result
+            totalPages += result.pages.size
         }
 
-        val totalPages = staged.sumOf { it.second.pages.size }
-        if (totalPages > MAX_IMPORTED_PAGES) {
-            return@withContext IntakeResult(
-                emptyList(),
-                failures + "本次共 $totalPages 页，超过 $MAX_IMPORTED_PAGES 页上限，请分批导入",
-                emptyList(),
-                skipped
-            )
-        }
-        if (staged.isEmpty()) return@withContext IntakeResult(emptyList(), failures, emptyList(), skipped)
 
         val pages = mutableListOf<Page>()
         val usedSources = mutableListOf<SourceInfo>()
@@ -105,7 +112,7 @@ class IntakeActions(
             failures += outcome.failures
             if (outcome.pages.isEmpty()) skipped += info.displayName
         }
-        IntakeResult(pages, failures, usedSources, skipped)
+        return IntakeResult(pages, failures, usedSources, skipped)
     }
 
     /** Returns null when the source was removed, or a human-readable reason it was kept. */
