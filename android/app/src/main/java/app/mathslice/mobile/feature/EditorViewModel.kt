@@ -98,18 +98,21 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun showPreview(id: String?) {
         previewJob?.cancel()
-        mutable.update { it.copy(preview = null) }
+        mutable.update { it.copy(preview = null, previewFailed = false) }
         val page = mutable.value.snapshot.page(id) ?: return
         previewJob = viewModelScope.launch {
-            runCatching { actions.preview(page) }
-                .onSuccess { bitmap ->
-                    if (mutable.value.snapshot.selectedId == id) mutable.update { it.copy(preview = bitmap, error = null) } else bitmap.recycle()
-                }
-                .onFailure { error ->
-                    if (mutable.value.snapshot.selectedId == id) fail("无法载入页面预览：${error.message ?: "请重新导入或恢复备份"}")
-                }
+            try {
+                val bitmap = actions.preview(page)
+                if (mutable.value.snapshot.selectedId == id) mutable.update { it.copy(preview = bitmap) } else bitmap.recycle()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                mutable.update { it.copy(previewFailed = true) }
+            }
         }
     }
+
+    fun retryPreview() = showPreview(mutable.value.snapshot.selectedId)
 
     fun edit(edit: Edit, remember: Boolean = true) {
         val state = mutable.value

@@ -99,7 +99,9 @@ private fun PageEditor(model: EditorViewModel, state: EditorUiState, session: Ed
                     onDrawn = { session.tool = CanvasTool.EDIT },
                     onCropped = {}, onSwipe = { model.navigate(it) }, modifier = Modifier.fillMaxSize().testTag("pageCanvas")
                 )
-            } ?: CircularProgressIndicator()
+            } ?: if (state.previewFailed) {
+                OutlinedButton(onClick = model::retryPreview) { Text("预览读取失败，点此重试") }
+            } else CircularProgressIndicator()
         }
         if (state.active.size > 1) LazyRow(Modifier.height(52.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             items(state.active, key = { it.id }) { item ->

@@ -27,6 +27,7 @@ data class EditorUiState(
     val snapshot: ProjectSnapshot = ProjectSnapshot(),
     val preferences: Preferences = Preferences(),
     val preview: Bitmap? = null,
+    val previewFailed: Boolean = false,
     val busy: String? = null,
     val message: String? = null,
     val error: String? = null,
