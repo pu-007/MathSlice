@@ -339,7 +339,10 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
             !it.excluded && (single == null || it.id == single) && (!failedOnly || snapshot.exports.any { e -> e.id == it.id && e.error != null })
         }
         if (regions.isEmpty()) { tell("没有可导出的保留区域"); return }
-        exportPage(snapshot, regions, failedOnly)
+        task("保存到相册…") {
+            val page = exportPage(snapshot, regions)
+            if (maybeArchive(page)) deleteAfterExport(listOf(page))
+        }
     }
 
     /**
@@ -358,57 +361,41 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                 mutable.update { it.copy(busy = "导出 ${index + 1}/${pages.size}…") }
                 val regions = Geometry.regions(item.edit).filterNot { it.excluded }
                 if (regions.isEmpty()) return@forEachIndexed
-                val outcome = actions.export(item, regions, onResult = { }) { _, _ -> }
-                val entries = if (item.exportRevision == item.revision) item.exports.map { old -> outcome.entries.firstOrNull { it.id == old.id } ?: old } else outcome.entries
-                val changed = item.copy(exports = entries, exportRevision = item.revision)
-                runCatching { actions.save(changed); replace(changed); done += changed }
-                saved += outcome.saved
-                failed += outcome.failed
+                val changed = exportPage(item, regions)
+                saved += changed.exports.count { it.uri != null && it.error == null }
+                failed += changed.exports.count { it.error != null }
+                if (maybeArchive(changed)) done += changed
             }
-            // After a queue export the whole queue is cleared: every page moves to the app recycle
-            // bin (so it is traceable there) and the screen returns to the home/empty state. Only the
-            // pages that actually exported are reported to the system for original deletion.
-            if (pages.isNotEmpty()) {
-                val archived = pages.map { actions.archive(it, automatic = false) }
-                archived.forEach { replace(it); history.drop(it.id) }
-                mutable.update { it.copy(snapshot = it.snapshot.copy(selectedId = null), preview = null) }
-                syncHistory()
-                runCatching { actions.select(null) }
-                deleteAfterExport(done)
-            }
-            tell("已导出 $saved 张到 Pictures/MathSlice，队列已清空，可在回收站查看" + if (failed > 0) "；$failed 张失败" else "")
+            deleteAfterExport(done)
+            tell("已导出 $saved 张，${done.size} 页已归档" + if (failed > 0) "；$failed 张失败，可重试" else "")
         }
     }
 
-    private fun exportPage(snapshot: Page, regions: List<Region>, failedOnly: Boolean) {
-        task("保存到相册…") {
+    private suspend fun exportPage(snapshot: Page, regions: List<Region>): Page {
             val partial = mutableListOf<ExportEntry>()
             val outcome = try {
                 actions.export(snapshot, regions, onResult = { partial += it }) { done, total ->
                     mutable.update { it.copy(busy = "已处理 $done/$total…") }
                 }
             } catch (cancelled: CancellationException) {
-                withContext(NonCancellable) { recordCancelled(snapshot, regions, partial, failedOnly) }
+                withContext(NonCancellable) {
+                    val missing = regions.filter { region -> partial.none { it.id == region.id } }
+                    saveExports(snapshot, partial + missing.map { ExportEntry(it.id, it.label, error = "已取消，可重试") })
+                }
                 throw cancelled
             }
-            val all = when {
-                failedOnly && snapshot.exportRevision == snapshot.revision -> snapshot.exports.map { old -> outcome.entries.firstOrNull { it.id == old.id } ?: old }
-                else -> outcome.entries
-            }
-            val page = snapshot.copy(exports = all, exportRevision = snapshot.revision)
-            actions.save(page); replace(page)
-            tell("已保存 ${outcome.saved} 张到 Pictures/MathSlice" + if (outcome.failed > 0) "；${outcome.failed} 张失败，可在导出记录重试" else "")
-            if (maybeArchive(page)) deleteAfterExport(listOf(page))
-        }
+            tell("已保存 ${outcome.saved} 张到 Pictures/MathSlice" + if (outcome.failed > 0) "；${outcome.failed} 张失败，可重试" else "")
+            return saveExports(snapshot, outcome.entries)
     }
 
     /** A cancelled batch keeps what really reached the gallery and marks the rest retryable. */
-    private suspend fun recordCancelled(page: Page, regions: List<Region>, partial: List<ExportEntry>, failedOnly: Boolean) {
-        val entries = partial + regions.filter { region -> partial.none { it.id == region.id } }
-            .map { ExportEntry(it.id, it.label, error = "已取消，可重试") }
-        val all = if (failedOnly && page.exportRevision == page.revision) page.exports.map { old -> entries.firstOrNull { it.id == old.id } ?: old } else entries
+    private suspend fun saveExports(page: Page, entries: List<ExportEntry>): Page {
+        val previous = page.exports.takeIf { page.exportRevision == page.revision }.orEmpty()
+        val all = (previous + entries).associateBy { it.id }.values.toList()
         val changed = page.copy(exports = all, exportRevision = page.revision)
-        runCatching { actions.save(changed); replace(changed) }
+        actions.save(changed)
+        replace(changed)
+        return changed
     }
 
     /** Returns true when every kept region of [page] has a successful export. */
