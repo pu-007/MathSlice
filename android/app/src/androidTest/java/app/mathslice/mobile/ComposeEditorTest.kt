@@ -148,12 +148,10 @@ class ComposeEditorTest {
             val state = model.state.value
             // Either rows were replaced automatically, or the run settled with an actionable message
             // (for example "download the detection model first").
-            state.autoRows != null || (state.busy == null && (state.message != null || state.error != null))
+            state.busy == null && (state.autoRows != null || state.error != null ||
+                compose.onAllNodesWithText("保留当前切线", substring = true).fetchSemanticsNodes().isNotEmpty())
         }
         assertNull("长按不应卡在模型下载", model.state.value.busy)
-        if (model.state.value.autoRows == null) {
-            assertNotNull("缺少模型时应给出可操作提示", model.state.value.error ?: model.state.value.message)
-        }
         assertEquals("长按不应加手工横线", afterTap, model.state.value.page!!.edit.rows.size)
         compose.runOnIdle { model.clearError(); model.clearMessage() }
         compose.waitUntil { model.state.value.busy == null }
@@ -278,7 +276,8 @@ class ComposeEditorTest {
                             result.exports.first().name != oldName && result.exportRevision == result.revision
                     }
                     times += (System.nanoTime() - started) / 1e9
-                    val entries = model.state.value.page!!.exports
+                    val entries = model.state.value.snapshot.pages.first { it.id == page.id }.exports
+                    assertEquals(4, entries.size)
                     assertTrue(entries.all { it.uri != null && it.error == null })
                     outputs += entries.map { android.net.Uri.parse(it.uri) }
                 }
