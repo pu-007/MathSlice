@@ -1,12 +1,16 @@
 package app.mathslice.mobile.data.intake
 
 import android.content.ContentResolver
+import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.database.Cursor
 import android.net.Uri
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.provider.MediaStore
+import android.system.Os
+import android.system.OsConstants
 import java.io.File
 import kotlinx.coroutines.ensureActive
 
@@ -36,7 +40,7 @@ data class SourceInfo(
     val mimeType: String?,
     val kind: IntakeKind,
     val sizeBytes: Long,
-    /** True when the URI actually grants write access, which is required for deletion. */
+    /** True when the system can be asked to delete this original. */
     val deletable: Boolean,
     /** True when the file is still present and readable. */
     val readable: Boolean,
@@ -59,23 +63,24 @@ data class SourceInfo(
 class IntakeInspector(private val context: Context) {
     private val resolver: ContentResolver get() = context.contentResolver
 
-    fun inspect(uri: Uri, reportedFlags: Int? = null): SourceInfo {
+    fun inspect(uri: Uri, linkSource: Boolean = true): SourceInfo {
         var name = "共享文件"
         var size = -1L
         query(uri)?.use { cursor ->
             if (cursor.moveToFirst()) {
                 cursor.stringOrNull(OpenableColumns.DISPLAY_NAME)?.let { name = it }
-                if (!cursor.isNull(cursor.getColumnIndexOrThrow(OpenableColumns.SIZE))) {
-                    size = cursor.getLong(cursor.getColumnIndexOrThrow(OpenableColumns.SIZE))
+                val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
+                if (sizeIndex >= 0 && !cursor.isNull(sizeIndex)) {
+                    size = cursor.getLong(sizeIndex)
                 }
             }
         }
         val mime = resolver.getType(uri)
         val kind = IntakeKind.of(mime, name) ?: IntakeKind.IMAGE
-        val flags = reportedFlags ?: grantedFlags(uri)
         val readable = runCatching { resolver.openInputStream(uri)?.use { true } ?: false }.getOrDefault(false)
-        val writable = flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION != 0
-        val mediaUri = if (kind == IntakeKind.IMAGE) galleryUri(context, uri) else null
+        val mediaUri = if (readable && linkSource && kind == IntakeKind.IMAGE) {
+            mappedMediaItem(uri) ?: matchingLocalImage(uri, name, size)
+        } else null
         val reason = when {
             !readable -> "无法读取来源，可能已被移动或授权已失效"
             uri.scheme == "file" -> "本地文件无法通过系统授权删除"
@@ -85,9 +90,50 @@ class IntakeInspector(private val context: Context) {
         return SourceInfo(uri, name, mime, kind, size, deletable = readable && reason == null, readable = readable, deleteBlockedReason = reason, mediaUri = mediaUri)
     }
 
-    companion object {
-        fun galleryUri(context: Context, uri: Uri): Uri? = runCatching {
-            if (uri.authority == MediaStore.AUTHORITY) uri else MediaStore.getMediaUri(context, uri)
+    /** Provider mappings can identify an item even after the original document has been trashed. */
+    fun mappedMediaItem(uri: Uri): Uri? {
+        if (uri.scheme != ContentResolver.SCHEME_CONTENT) return null
+        val parts = uri.pathSegments
+        val collection = parts.drop(1).dropLast(1)
+        if (uri.authority == MediaStore.AUTHORITY && parts.lastOrNull()?.toLongOrNull() != null &&
+            collection in listOf(listOf("images", "media"), listOf("file"), listOf("downloads"))) return uri
+
+        val mapped = runCatching { MediaStore.getMediaUri(context, uri) }.getOrNull()
+        if (mapped != null) return mapped
+        // DocumentsUI's Images root exposes MediaDocumentsProvider's image:<MediaStore row id>.
+        if (uri.authority == "com.android.providers.media.documents" && DocumentsContract.isDocumentUri(context, uri)) {
+            val document = DocumentsContract.getDocumentId(uri)
+            if (document.startsWith("image:")) {
+                val id = document.substringAfter(':').toLongOrNull()
+                if (id != null && id > 0) return ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id)
+            }
+        }
+
+        return null
+    }
+
+    /** File providers sometimes expose the same regular file under their own content URI. */
+    private fun matchingLocalImage(uri: Uri, name: String, size: Long): Uri? {
+        if (uri.scheme != ContentResolver.SCHEME_CONTENT || size <= 0) return null
+        return runCatching {
+            resolver.openFileDescriptor(uri, "r")?.use { source ->
+                val stat = Os.fstat(source.fileDescriptor)
+                if (!OsConstants.S_ISREG(stat.st_mode) || stat.st_ino == 0L) return@runCatching null
+                resolver.query(
+                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                    arrayOf(MediaStore.Images.Media._ID, MediaStore.MediaColumns.VOLUME_NAME),
+                    "${OpenableColumns.DISPLAY_NAME} = ? AND ${OpenableColumns.SIZE} = ?",
+                    arrayOf(name, size.toString()), null
+                )?.use { rows ->
+                    if (rows.count != 1 || !rows.moveToFirst()) return@runCatching null
+                    val images = MediaStore.Images.Media.getContentUri(rows.getString(1))
+                    val item = ContentUris.withAppendedId(images, rows.getLong(0))
+                    resolver.openFileDescriptor(item, "r")?.use { candidate ->
+                        val other = Os.fstat(candidate.fileDescriptor)
+                        item.takeIf { stat.st_dev == other.st_dev && stat.st_ino == other.st_ino }
+                    }
+                }
+            }
         }.getOrNull()
     }
 
@@ -128,11 +174,6 @@ class IntakeInspector(private val context: Context) {
             throw error
         }
     }
-
-    private fun grantedFlags(uri: Uri): Int =
-        runCatching { context.contentResolver.persistedUriPermissions.firstOrNull { it.uri == uri } }
-            .getOrNull()
-            ?.let { if (it.isWritePermission) Intent.FLAG_GRANT_WRITE_URI_PERMISSION else 0 } ?: 0
 
     private fun query(uri: Uri): Cursor? = runCatching {
         resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)

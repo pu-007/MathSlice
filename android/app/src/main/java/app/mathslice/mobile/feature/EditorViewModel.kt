@@ -314,7 +314,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
      */
     private suspend fun deleteAfterExport(pages: List<Page>) {
         if (!mutable.value.preferences.deleteSource) return
-        val media = withContext(Dispatchers.IO) { pages.mapNotNull(::verifiedSource).distinct() }
+        val media = pages.mapNotNull { verifiedSource(it) }.distinct()
         if (media.isEmpty() || requestSourceDelete == null) return
         requestSourceDelete?.invoke(media, { deleted ->
             if (!deleted) tell("相册原图已保留")
@@ -324,10 +324,17 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     /** Set by the Activity: asks the system to delete [media] and reports whether it happened. */
     var requestSourceDelete: ((List<String>, (Boolean) -> Unit) -> Unit)? = null
 
-    private fun verifiedSource(page: Page): String? {
-        if (page.shared || page.mediaUri == null || page.sourceUri == null) return null
-        val mapped = app.mathslice.mobile.data.intake.IntakeInspector.galleryUri(getApplication(), Uri.parse(page.sourceUri))
-        return page.mediaUri.takeIf { it == mapped?.toString() }
+    private suspend fun verifiedSource(page: Page): String? {
+        if (page.shared || page.sourceUri == null) return null
+        if (page.mediaUriVerified) return page.mediaUri
+        // Older manifests can contain a missing link or a name-only match. Resolve the actual selection.
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                val source = Uri.parse(page.sourceUri)
+                if (page.sourceTrashed && page.mediaUri != null) intake.inspector.mappedMediaItem(source)?.toString()
+                else intake.inspector.inspect(source).mediaUri?.toString()
+            }.getOrNull()
+        }
     }
 
     /**
@@ -466,8 +473,11 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
             }
             task(if (removeSource) "删除图片…" else "移出队列…") {
                 val changed = leaveQueue(current)
-                if (removeSource && verifiedSource(changed) != null) requestSourceTrash?.invoke(changed, true, true)
-                tell(if (removeSource) "已移入回收站" else "已移出队列")
+                if (!removeSource) { tell("已移出队列"); return@task }
+                val linked = linkedForTrash(changed)
+                if (linked == null) { tell("已移入应用回收站，未关联相册原图"); return@task }
+                tell("已移入应用回收站")
+                requestSourceTrash?.invoke(linked, true, true)
             }
         }
     }
@@ -552,11 +562,20 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     /** Restores the album original from the system recycle bin, keeping the page in the app trash. */
-    fun restoreToAlbum(page: Page) {
-        val changed = verifiedSource(page)
-        if (changed == null) { tell("这张图片没有关联相册原图"); return }
-        if (!page.sourceTrashed) { tell("相册原图没有移动过"); return }
-        requestSourceTrash?.invoke(page, false, true)
+    fun restoreToAlbum(page: Page) = task("恢复相册原图…") {
+        if (!page.sourceTrashed) { tell("相册原图没有移动过"); return@task }
+        val linked = linkedForTrash(page)
+        if (linked == null) { tell("这张图片没有关联相册原图"); return@task }
+        requestSourceTrash?.invoke(linked, false, true)
+    }
+
+    private suspend fun linkedForTrash(page: Page): Page? {
+        val media = verifiedSource(page) ?: return null
+        if (page.mediaUriVerified) return page
+        val linked = page.copy(mediaUri = media, mediaUriVerified = true)
+        actions.save(linked)
+        replace(linked)
+        return linked
     }
 
     fun sourceTrashResult(pageId: String, trashed: Boolean, changed: Boolean, message: String) {

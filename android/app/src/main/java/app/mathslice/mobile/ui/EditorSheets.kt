@@ -135,7 +135,7 @@ private fun SettingsSheet(model: EditorViewModel, state: EditorUiState, host: Ed
     HorizontalDivider(Modifier.padding(vertical = 12.dp))
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text("导入后删除相册原图")
+            Text("全部导出后删除相册原图")
             Text("只影响从相册选择的图片；分享导入的文件始终保留", style = MaterialTheme.typography.bodySmall)
         }
         Switch(
@@ -157,4 +157,3 @@ private fun Action(label: String, enabled: Boolean = true, action: () -> Unit) {
         Text(label, Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodyLarge)
     }
 }
-

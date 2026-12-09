@@ -5,8 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.graphics.Matrix
 import android.net.Uri
-import android.provider.MediaStore
-import android.provider.OpenableColumns
+import app.mathslice.mobile.data.intake.IntakeInspector
 import android.util.AtomicFile
 import app.mathslice.mobile.core.model.*
 import kotlinx.coroutines.Dispatchers
@@ -145,26 +144,12 @@ class ProjectStore(
     } }
 
     suspend fun import(uri: Uri, defaultRows: Int): Page = withContext(Dispatchers.IO) {
-        var name = "作业图片"
-        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-            if (cursor.moveToFirst()) name = cursor.getString(0) ?: name
-        }
+        val info = IntakeInspector(context).inspect(uri)
         val source = requireNotNull(context.contentResolver.openInputStream(uri)) { "无法读取来源图片" }
         // Keep a MediaStore-backed URI so archiving can ask the system to trash the original
         // instead of only moving the app's copy.
-        source.use { importStream(it, name, defaultRows, uri.toString(), mediaUriFor(uri)?.toString() ?: uri.toString()) }
+        source.use { importStream(it, info.displayName, defaultRows, uri.toString(), info.mediaUri?.toString()) }
     }
-
-    /**
-     * Resolves the gallery URI for a picked/shared document.
-     *
-     * `MediaStore.getMediaUri` only works when the provider exposes a media mapping. Falling back
-     * to the original URI keeps picker results usable; returning null is reserved for cases where
-     * the URI is not a document at all.
-     */
-    fun mediaUriFor(uri: Uri): Uri? = runCatching {
-        if (uri.authority == MediaStore.AUTHORITY) uri else MediaStore.getMediaUri(context, uri)
-    }.getOrNull() ?: uri
 
     suspend fun importStream(
         input: InputStream,
@@ -201,7 +186,8 @@ class ProjectStore(
             val restored = mutex.withLock {
                 val existing = loadLocked().pages.firstOrNull { it.fingerprint == fingerprint }
                 if (existing != null && existing.trashedAt != null) {
-                    val live = existing.copy(trashedAt = null, sourceUri = sourceUri ?: existing.sourceUri, mediaUri = mediaUri ?: existing.mediaUri, shared = existing.shared || shared)
+                    val live = existing.copy(trashedAt = null, sourceUri = sourceUri, mediaUri = mediaUri,
+                        shared = shared, sourceTrashed = false, mediaUriVerified = mediaUri != null)
                     val snapshot = loadLocked()
                     commit(snapshot.copy(pages = snapshot.pages.map { if (it.id == live.id) live else it }, selectedId = live.id))
                     live
@@ -229,7 +215,8 @@ class ProjectStore(
                 val page = Page(
                     id = id, name = name.take(240), width = width, height = height, fingerprint = fingerprint,
                     edit = Geometry.defaults(minOf(defaultRows, (height / 2 - 1).coerceAtLeast(0))),
-                    sourceUri = sourceUri, mediaUri = mediaUri, shared = shared, grayscale = grayscale
+                    sourceUri = sourceUri, mediaUri = mediaUri, shared = shared, grayscale = grayscale,
+                    mediaUriVerified = mediaUri != null
                 )
                 created += previewFile(page)
                 created += thumbnailFile(page)
@@ -322,7 +309,7 @@ class ProjectStore(
                     val file = File(staging, "${record.id}.source")
                     require(file.isFile) { "备份缺少原图" }
                     require(file.inputStream().use { sha256(it) } == record.fingerprint) { "备份原图校验失败" }
-                    val page = record.copy(id = newId(), sourceUri = null, mediaUri = null, sourceTrashed = false)
+                    val page = record.copy(id = newId(), sourceUri = null, mediaUri = null, sourceTrashed = false, mediaUriVerified = false)
                     added += page
                     file.copyTo(original(page))
                     writePreview(page)

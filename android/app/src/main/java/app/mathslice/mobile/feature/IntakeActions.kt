@@ -46,9 +46,9 @@ class IntakeActions(
         }
     }
 
-    fun inspect(uri: Uri): SourceInfo {
+    fun inspect(uri: Uri, linkSource: Boolean = true): SourceInfo {
         inspector.persist(uri)
-        return inspector.inspect(uri)
+        return inspector.inspect(uri, linkSource)
     }
 
     /**
@@ -72,7 +72,7 @@ class IntakeActions(
     private suspend fun importBatch(uris: List<Uri>, defaultRows: Int, linkSource: Boolean, shared: Boolean,
                                     progress: (Int, Int) -> Unit, directory: java.io.File): IntakeResult {
         val distinct = uris.distinct()
-        val infos = distinct.map(::inspect)
+        val infos = distinct.map { inspect(it, linkSource && !shared) }
         val failures = mutableListOf<String>()
         val skipped = mutableListOf<String>()
         val staged = mutableListOf<Pair<SourceInfo, StagedSource>>()

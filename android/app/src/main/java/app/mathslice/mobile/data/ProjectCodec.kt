@@ -24,6 +24,7 @@ object ProjectCodec {
         put("trashedAt", page.trashedAt ?: JSONObject.NULL); put("sourceUri", page.sourceUri ?: JSONObject.NULL)
         put("mediaUri", page.mediaUri ?: JSONObject.NULL); put("sourceTrashed", page.sourceTrashed)
         if (page.shared) put("shared", true)
+        if (page.mediaUriVerified) put("mediaUriVerified", true)
         page.grayscale?.let { put("grayscale", it) }
         put("edit", JSONObject().apply {
             fun cuts(lines: List<Cut>) = JSONArray().apply { lines.forEach { put(JSONObject().put("id", it.id).put("position", it.position)) } }
@@ -57,6 +58,7 @@ object ProjectCodec {
             trashedAt = if (value.isNull("trashedAt")) null else value.getLong("trashedAt"),
             sourceUri = nullable("sourceUri"), mediaUri = nullable("mediaUri"), sourceTrashed = value.optBoolean("sourceTrashed"),
             shared = value.optBoolean("shared"),
+            mediaUriVerified = value.optBoolean("mediaUriVerified"),
             grayscale = if (value.has("grayscale")) value.getBoolean("grayscale") else null,
             edit = Edit(
                 rows = cuts("rows"), cols = cuts("cols"),

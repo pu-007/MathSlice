@@ -51,7 +51,9 @@ data class Page(
     val shared: Boolean = false,
     val exports: List<ExportEntry> = emptyList(), val exportRevision: Long = -1,
     /** Detected at import: true only when every sampled pixel is neutral gray. */
-    val grayscale: Boolean? = null
+    val grayscale: Boolean? = null,
+    /** The picker source and the MediaStore item were linked by the provider or by file identity. */
+    val mediaUriVerified: Boolean = false
 )
 
 data class Preferences(

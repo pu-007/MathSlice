@@ -1,9 +1,11 @@
 package app.mathslice.mobile
 
 import android.content.ContentValues
+import android.content.ContentUris
 import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.MediaStore
+import android.provider.DocumentsContract
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
@@ -106,6 +108,38 @@ class ArchiveLifecycleTest {
         assertTrue("mediaUri 应是 content:// 而不是 file://", stored.mediaUri!!.startsWith("content://"))
     }
 
+    @Test fun mediaDocumentFromPickerLinksOriginalAndRepairsMissingLegacyLink() {
+        val original = publishImage("MathSlicePicker-${System.nanoTime()}.png")
+        val imageId = ContentUris.parseId(original)
+        val document = DocumentsContract.buildDocumentUri("com.android.providers.media.documents", "image:$imageId")
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        automation.adoptShellPermissionIdentity(android.Manifest.permission.MANAGE_DOCUMENTS)
+        try {
+            val page = importAndSelect(document)
+            val linked = openPage(page.id)
+            assertTrue(linked.mediaUriVerified)
+            assertEquals(imageId, ContentUris.parseId(Uri.parse(linked.mediaUri)))
+            runBlocking { store.save(linked.copy(mediaUri = null, mediaUriVerified = false)) }
+            compose.runOnIdle { model.reload() }
+            compose.waitUntil { model.state.value.page?.mediaUri == null && !model.state.value.loading }
+            var requested: String? = null
+            compose.runOnIdle {
+                model.requestSourceTrash = { target, _, _ -> requested = target.mediaUri }
+                model.deletePage()
+            }
+            compose.waitUntil { model.state.value.busy == null && requested != null }
+            val repaired = openPage(page.id)
+            assertTrue(repaired.mediaUriVerified)
+            assertEquals(linked.mediaUri, repaired.mediaUri)
+            assertEquals(repaired.mediaUri, requested)
+            val media = listOf(Uri.parse(requested))
+            assertNotNull(MediaStore.createTrashRequest(context.contentResolver, media, true))
+            assertNotNull(MediaStore.createDeleteRequest(context.contentResolver, media))
+        } finally {
+            automation.dropShellPermissionIdentity()
+        }
+    }
+
     @Test fun archivingMovesPageToTrashAndSelectsAnotherPage() {
         val first = importAndSelect(publishImage("MathSliceArchiveA-${System.nanoTime()}.png"))
         val second = importAndSelect(publishImage("MathSliceArchiveB-${System.nanoTime()}.png"))
@@ -121,6 +155,24 @@ class ArchiveLifecycleTest {
         assertNotNull("回收后应停留在另一张未回收页面", current)
         assertNull("回收后选中的页面自身不能已回收", current!!.trashedAt)
         assertTrue("回收后应停留在导入过的页面上", current.id == first.id || current.id != second.id)
+    }
+
+    @Test fun sharingAnArchivedGalleryImageDropsItsOriginalLink() {
+        val original = publishImage("MathSliceShare-${System.nanoTime()}.png")
+        val page = importAndSelect(original)
+        compose.runOnIdle { model.deletePage(removeSource = false) }
+        compose.waitUntil { model.state.value.busy == null && model.state.value.trash.any { it.id == page.id } }
+        compose.runOnIdle { model.import(listOf(original), fromPicker = false) }
+        compose.waitUntil { model.state.value.busy == null && model.state.value.page?.shared == true }
+        assertNull(openPage(page.id).mediaUri)
+        var requested = false
+        compose.runOnIdle {
+            model.requestSourceTrash = { _, _, _ -> requested = true }
+            model.deletePage()
+        }
+        compose.waitUntil { model.state.value.busy == null && model.state.value.snapshot.pages.none { it.id == page.id } }
+        assertFalse(requested)
+        assertNotNull(context.contentResolver.openInputStream(original)?.use { it.read() })
     }
 
     @Test fun deletingTrashedPageAllowsReimportingTheSameImage() {
