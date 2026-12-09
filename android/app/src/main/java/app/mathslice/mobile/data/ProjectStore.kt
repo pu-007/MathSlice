@@ -349,7 +349,8 @@ class ProjectStore(
     /** Decodes the original once, writes a bounded preview and thumbnail, and caches grayscale. */
     private fun writePreview(page: Page) {
         val preview = ImageDecoder.decodeBitmap(ImageDecoder.createSource(original(page))) { decoder, info, _ ->
-            require(info.size.width == page.width && info.size.height == page.height) { "备份尺寸不匹配" }
+            val oriented = page.edit.rotation.size(info.size.width, info.size.height)
+            require(oriented == (page.width to page.height)) { "备份尺寸不匹配" }
             val scale = minOf(1f, PREVIEW_MAX_SIDE.toFloat() / max(info.size.width, info.size.height))
             decoder.setTargetSize(max(1, (info.size.width * scale).roundToInt()), max(1, (info.size.height * scale).roundToInt()))
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
