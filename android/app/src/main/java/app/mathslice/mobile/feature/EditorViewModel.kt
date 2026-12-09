@@ -158,7 +158,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     private fun jumpHistory(undo: Boolean) {
         if (mutable.value.busy != null) return
         // A queue-wide automatic detection is undone as one step before the per-page history.
-        if (undo && mutable.value.autoRowsBatch.isNotEmpty()) { undoAutoRowsBatch(); return }
+        if (undo && batchReady()) { undoAutoRowsBatch(); return }
         val page = mutable.value.page ?: return
         val history = history.peek(page.id) ?: return
         val edit = if (undo) history.undo(page.edit) else history.redo(page.edit)
@@ -638,7 +638,6 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         val targets = mutable.value.active
         if (targets.isEmpty()) { tell("队列是空的"); return }
         task("准备检测模型…") {
-            val snapshots = mutableListOf<AutoRowsSnapshot>()
             var applied = 0
             targets.forEachIndexed { index, item ->
                 currentPage(item.id)?.let { target ->
@@ -650,9 +649,16 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                             val suggested = Geometry.withSuggestedRows(target.edit, result.rows, merge = false, target.width, target.height)
                             val rows = suggested.rows
                             if (rows.isNotEmpty() && rows.map { it.position } != target.edit.rows.map { it.position }) {
-                                snapshots += AutoRowsSnapshot(target.id, target.edit)
                                 val changed = target.copy(edit = suggested, revision = target.revision + 1)
-                                runCatching { Geometry.validate(changed); actions.save(changed); replace(changed); applied++ }
+                                Geometry.validate(changed)
+                                withContext(NonCancellable) {
+                                    actions.save(changed)
+                                    replace(changed)
+                                    val snapshot = AutoRowsSnapshot(target.id, target.edit, suggested)
+                                    mutable.update { state -> state.copy(autoRowsBatch = if (applied == 0) listOf(snapshot) else state.autoRowsBatch + snapshot, autoRows = null) }
+                                    applied++
+                                    syncHistory()
+                                }
                             }
                         } finally {
                             bitmap.recycle()
@@ -660,9 +666,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                     }
                 }
             }
-            if (snapshots.isEmpty()) { tell("未找到可用的切分点，未做改动"); return@task }
-            mutable.update { it.copy(autoRowsBatch = snapshots) }
-            syncHistory()
+            if (applied == 0) { tell("未找到可用的切分点，未做改动"); return@task }
             tell("已识别 $applied 张，可点「撤销」一键还原")
         }
     }
@@ -670,15 +674,24 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     private fun currentPage(id: String): Page? = mutable.value.snapshot.pages.firstOrNull { it.id == id && it.trashedAt == null }
 
     /** Restores every page's rows to what they were before [detectQueue]. */
+    private fun batchReady(): Boolean = mutable.value.autoRowsBatch.let { batch ->
+        batch.isNotEmpty() && batch.all { snapshot -> currentPage(snapshot.pageId)?.edit?.let { it == snapshot.applied } != false }
+    }
+
     fun undoAutoRowsBatch() {
         val saved = mutable.value.autoRowsBatch
-        if (saved.isEmpty()) return
-        mutable.update { it.copy(autoRowsBatch = emptyList()) }
-        viewModelScope.launch {
+        if (!batchReady()) return
+        task("还原切线…") {
             saved.forEach { snapshot ->
-                val page = currentPage(snapshot.pageId) ?: return@forEach
-                val restored = page.copy(edit = snapshot.edit, revision = page.revision + 1)
-                runCatching { Geometry.validate(restored); actions.save(restored); replace(restored) }
+                withContext(NonCancellable) {
+                    currentPage(snapshot.pageId)?.let { page ->
+                        val restored = page.copy(edit = snapshot.edit, revision = page.revision + 1)
+                        actions.save(restored)
+                        replace(restored)
+                    }
+                    mutable.update { it.copy(autoRowsBatch = it.autoRowsBatch - snapshot) }
+                    syncHistory()
+                }
             }
             syncHistory()
             tell("已还原全部 ${saved.size} 张的切线")
@@ -783,7 +796,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     private fun syncHistory() {
         val history = history.peek(mutable.value.snapshot.selectedId)
         // A queue-wide detection can be undone from any page, so canUndo must survive page switches.
-        val batch = mutable.value.autoRowsBatch.isNotEmpty()
+        val batch = batchReady()
         mutable.update { it.copy(canUndo = batch || history?.canUndo == true, canRedo = history?.canRedo == true) }
     }
 

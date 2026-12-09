@@ -17,7 +17,7 @@ import app.mathslice.mobile.ocr.RowSuggestion
 data class AutoRowsUndo(val pageId: String, val edit: Edit)
 
 /** One page whose rows were replaced by an automatic detection, kept for a queue-wide undo. */
-data class AutoRowsSnapshot(val pageId: String, val edit: Edit)
+data class AutoRowsSnapshot(val pageId: String, val edit: Edit, val applied: Edit = edit)
 
 /** A suggestion is bound to one page revision; a stale one must never modify the edit. */
 data class PendingSuggestion(val pageId: String, val revision: Long, val result: RowSuggestion)
