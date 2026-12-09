@@ -20,8 +20,8 @@ object PngEncoder {
 
     fun formatFor(grayscale: Boolean?, hasAlpha: Boolean): Format = when {
         hasAlpha -> Format.RGBA
-        grayscale == false -> Format.RGB
-        else -> Format.GRAY
+        grayscale == true -> Format.GRAY
+        else -> Format.RGB
     }
 
     /** Kept for callers that have no cached color information (tests, restores). */

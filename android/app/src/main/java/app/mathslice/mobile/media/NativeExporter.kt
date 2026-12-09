@@ -67,7 +67,8 @@ class NativeExporter(private val context: Context) {
         ).also { if (it !== bitmap) bitmap.recycle() }
         try {
             val coroutine = currentCoroutineContext()
-            val format = PngEncoder.formatFor(page.grayscale, oriented.hasAlpha())
+            val format = if (page.grayscale == false) PngEncoder.formatFor(false, oriented.hasAlpha())
+                else PngEncoder.format(oriented) { coroutine.ensureActive() }
             val base = page.name.substringBeforeLast('.').replace(Regex("[^\\p{L}\\p{N}_-]"), "_").take(48).ifBlank { "MathSlice" }
             regions.mapIndexed { index, region ->
                 coroutine.ensureActive()
