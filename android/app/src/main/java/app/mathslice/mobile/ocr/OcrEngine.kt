@@ -76,10 +76,11 @@ class OcrEngine(private val context: Context, private val models: ModelRepositor
             detectorTier = detector.tier.name.lowercase(),
             recognizerTier = recognizer?.tier?.name?.lowercase()
         )
-        suggestion.copy(rows = adjustToWhitespace(bitmap, suggestion.rows, crop))
+        suggestion.copy(rows = adjustToWhitespace(bitmap, suggestion, crop))
     } }
 
-    private fun adjustToWhitespace(bitmap: Bitmap, rows: List<Float>, crop: Bounds): List<Float> {
+    private fun adjustToWhitespace(bitmap: Bitmap, suggestion: RowSuggestion, crop: Bounds): List<Float> {
+        val rows = suggestion.rows
         if (rows.isEmpty()) return rows
         val width = bitmap.width
         val height = bitmap.height
@@ -89,8 +90,10 @@ class OcrEngine(private val context: Context, private val models: ModelRepositor
         val radius = (height * .015f).toInt().coerceAtLeast(1)
         return rows.map { row ->
             val center = (row * height).toInt().coerceIn(0, height - 1)
-            val start = maxOf((crop.top * height).toInt(), center - radius, 1)
-            val end = minOf((crop.bottom * height).toInt() - 1, center + radius, height - 2)
+            val above = suggestion.lineBoxes.filter { it.bottom <= row }.maxOfOrNull { it.bottom } ?: crop.top
+            val below = suggestion.lineBoxes.filter { it.top >= row }.minOfOrNull { it.top } ?: crop.bottom
+            val start = maxOf((above * height).toInt() + 1, center - radius, 1)
+            val end = minOf((below * height).toInt() - 1, center + radius, height - 2)
             var best = center
             var bestScore = Float.POSITIVE_INFINITY
             for (y in start..end) {
