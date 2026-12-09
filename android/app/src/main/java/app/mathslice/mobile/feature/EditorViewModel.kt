@@ -309,25 +309,16 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
      * Asks the system to delete the gallery originals of [pages] after they were fully exported.
      * Only runs when the user opted in; shared pages and pages without a gallery URI are skipped.
      */
-    private fun deleteAfterExport(pages: List<Page>) {
+    private suspend fun deleteAfterExport(pages: List<Page>) {
         if (!mutable.value.preferences.deleteSource) return
-        val media = pages.mapNotNull(::verifiedSource).distinct()
+        val media = withContext(Dispatchers.IO) { pages.mapNotNull(::verifiedSource).distinct() }
         if (media.isEmpty() || requestSourceDelete == null) return
         requestSourceDelete?.invoke(media, { deleted ->
-            viewModelScope.launch {
-                if (!deleted) {
-                    tell("未移入系统回收站，相册原图已保留")
-                } else {
-                    mutable.value.snapshot.pages.filter { verifiedSource(it) in media && !it.sourceTrashed }.forEach { page ->
-                        val changed = page.copy(sourceTrashed = true)
-                        runCatching { actions.save(changed); replace(changed) }
-                    }
-                }
-            }
+            if (!deleted) tell("相册原图已保留")
         })
     }
 
-    /** Set by the Activity: asks the system to trash [media] and reports whether it happened. */
+    /** Set by the Activity: asks the system to delete [media] and reports whether it happened. */
     var requestSourceDelete: ((List<String>, (Boolean) -> Unit) -> Unit)? = null
 
     private fun verifiedSource(page: Page): String? {

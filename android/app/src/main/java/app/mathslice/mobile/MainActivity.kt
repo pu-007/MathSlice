@@ -45,7 +45,7 @@ class MainActivity : ComponentActivity() {
     private val photos = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
         if (granted.values.any { it }) openManage() else model.tell("未获照片读取授权，仍可通过系统选择器导入图片")
     }
-    /** System confirmation for moving imported originals to the gallery trash. */
+    /** System confirmation for deleting fully exported gallery originals. */
     private val deleteSources = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
         val callback = pendingDelete
         pendingDelete = null
@@ -183,10 +183,10 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** Moves gallery originals to the system trash and reports the outcome back. */
+    /** Deletes gallery originals and reports the outcome back. */
     private fun requestDelete(media: List<String>, done: (Boolean) -> Unit) {
         val uris = media.map(Uri::parse)
-        runCatching { MediaStore.createTrashRequest(contentResolver, uris, true) }
+        runCatching { MediaStore.createDeleteRequest(contentResolver, uris) }
             .onSuccess { request ->
                 pendingDelete = done
                 deleteSources.launch(IntentSenderRequest.Builder(request.intentSender).build())
