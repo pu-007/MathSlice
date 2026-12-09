@@ -304,7 +304,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
      */
     private fun deleteAfterExport(pages: List<Page>) {
         if (!mutable.value.preferences.deleteSource) return
-        val media = pages.filterNot { it.shared }.mapNotNull { it.mediaUri }.distinct()
+        val media = pages.mapNotNull(::verifiedSource).distinct()
         if (media.isEmpty() || requestSourceDelete == null) return
         requestSourceDelete?.invoke(media, { deleted ->
             if (!deleted) viewModelScope.launch { tell("未删除相册原图，可在设置中更改") }
@@ -313,6 +313,12 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
 
     /** Set by the Activity: asks the system to delete [media] and reports whether it happened. */
     var requestSourceDelete: ((List<String>, (Boolean) -> Unit) -> Unit)? = null
+
+    private fun verifiedSource(page: Page): String? {
+        if (page.shared || page.mediaUri == null || page.sourceUri == null) return null
+        val mapped = app.mathslice.mobile.data.intake.IntakeInspector.galleryUri(getApplication(), Uri.parse(page.sourceUri))
+        return page.mediaUri.takeIf { it == mapped?.toString() }
+    }
 
     /**
      * Answer to the first-run prompt. Only the preference is stored here; no file is touched.
@@ -450,7 +456,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
             }
             task(if (removeSource) "删除图片…" else "移出队列…") {
                 val changed = leaveQueue(current)
-                if (removeSource && changed.mediaUri != null) requestSourceTrash?.invoke(changed, true, true)
+                if (removeSource && verifiedSource(changed) != null) requestSourceTrash?.invoke(changed, true, true)
                 tell(if (removeSource) "已移入回收站" else "已移出队列")
             }
         }
@@ -537,7 +543,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
 
     /** Restores the album original from the system recycle bin, keeping the page in the app trash. */
     fun restoreToAlbum(page: Page) {
-        val changed = page.mediaUri
+        val changed = verifiedSource(page)
         if (changed == null) { tell("这张图片没有关联相册原图"); return }
         if (!page.sourceTrashed) { tell("相册原图没有移动过"); return }
         requestSourceTrash?.invoke(page, false, true)
