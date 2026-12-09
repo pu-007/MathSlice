@@ -19,7 +19,7 @@
 | `just clean` | 删除 Gradle 构建目录、`android/.gradle`、`android/captures`,并调用 `just prune` |
 | `just prune` | 只删除 `releases/` 中不属于当前版本的 APK |
 
-版本号只有一个来源：`android/app/version.properties`（`versionName` 与 `versionCode`），Gradle 和 `justfile` 都从这里读取。构建命令把 APK 复制到 `releases/`，命名形如 `MathSlice-0.7.1-download-release-arm64-v8a.apk`，并先删除同变体同版本的旧文件。
+版本号只有一个来源：`android/app/version.properties`（`versionName` 与 `versionCode`），Gradle 和 `justfile` 都从这里读取。构建命令把 APK 复制到 `releases/`，命名形如 `MathSlice-0.7.2-download-release-arm64-v8a.apk`，并先删除同变体同版本的旧文件。
 
 Release 构建使用本机 `~/.android/debug.keystore` 签名，可以直接侧载并覆盖同签名的 debug 安装；这不是商店发行签名，正式发布前需要替换 `signingConfig` 并保护好密钥。
 
