@@ -1,32 +1,20 @@
 {
+  "device": "sdk_gphone64_x86_64",
+  "api": 37,
+  "runs": 3,
+  "completion": "Compose action, decode, PNG, gallery publication, export metadata save, UI completion",
   "cases": [
     {
-      "source": [
-        2000,
-        3000
-      ],
+      "source": [2000, 3000],
       "sourceSha256": "46f8621bba02d8eec86f1b424a86af2931e55736c46bbf2622362ee6433fb75f",
-      "runsSeconds": [
-        0.634739059,
-        1.023471785,
-        0.781922995
-      ],
-      "medianSeconds": 0.781922995,
-      "includes": "Compose action, decode, PNG, gallery publication, export metadata save, UI completion"
+      "runsSeconds": [0.918852023, 0.918179217, 0.996498636],
+      "medianSeconds": 0.918852023
     },
     {
-      "source": [
-        4000,
-        6000
-      ],
+      "source": [4000, 6000],
       "sourceSha256": "7fa034886b24a6ce1934b2855948a109e23a5a04b1806ebfb7c0a5def6c85558",
-      "runsSeconds": [
-        1.307388919,
-        1.269525884,
-        1.314787871
-      ],
-      "medianSeconds": 1.307388919,
-      "includes": "Compose action, decode, PNG, gallery publication, export metadata save, UI completion"
+      "runsSeconds": [1.49234019, 1.423991212, 1.407390388],
+      "medianSeconds": 1.423991212
     }
   ]
 }

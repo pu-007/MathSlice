@@ -1,0 +1,20 @@
+{
+  "device": "sdk_gphone64_x86_64",
+  "api": 37,
+  "runs": 3,
+  "completion": "source staged, preview generated, page persisted",
+  "cases": [
+    {
+      "sourceWidth": 2000,
+      "runsSeconds": [1.275758237, 1.197332746, 1.192243772],
+      "medianSeconds": 1.197332746,
+      "previewBytes": 1974794
+    },
+    {
+      "sourceWidth": 4000,
+      "runsSeconds": [1.040780657, 1.051428004, 1.048583782],
+      "medianSeconds": 1.048583782,
+      "previewBytes": 1842332
+    }
+  ]
+}

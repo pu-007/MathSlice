@@ -21,4 +21,51 @@
 3. **优化导入与分题。** 将暂存移至磁盘，减少重复工作。让题号候选在同一条管线完成裁边过滤、顺序判断和去重，在题间安全区内优化切点。密集题页保留 32 线能力。
 4. **验证交互和发布。** 用同一份标注检查四页的全部 11 个边界。增加单题长推导、图形跨行、浅色铅笔、窄裁边等验证集，分别统计漏切、误切、穿字与人工调整次数。配对测量导入、识别和导出，记录设备、模型、分辨率、预热和样本数。检查窄屏、大字体与读屏操作。
 
-四页回归适合发现已知样例退化，无法估计真实学生作业的总体准确率。`docs/evidence/native-row-proposal.json` 中的 `1.webp` 等属于旧样本，不能用作当前四页的结果。Lint 还指出 ONNX Runtime 1.20.0 的 arm64 JNI 库未对齐 16 KiB，发布前需要在对应设备验证加载与离线推理。
+四页回归适合发现已知样例退化，无法估计真实学生作业的总体准确率。`docs/evidence/native-row-proposal.json` 中的 `1.webp` 等属于旧样本，不能用作当前四页的结果。
+
+## 实现示例
+
+导入先把来源流复制到有大小上限的临时文件；处理中断或解析失败时清理暂存文件，提交阶段无论成功与否都会删除每页临时图：
+
+```kotlin
+val staged = stager.stage(source, cacheDir, remainingPages)
+try {
+    stager.commit(staged, defaultRows, progress = ::showProgress)
+} finally {
+    staged.pages.forEach { it.file.delete() }
+}
+```
+
+自动分行以裁边后的检测框和有序题号生成建议；应用后沿用建议的 `Edit`，使继承的忽略区域和切线属于同一份状态：
+
+```kotlin
+val proposal = RowProposer.propose(boxes, orderedAnchors, crop)
+val edit = Geometry.withSuggestedRows(current.edit, proposal.rows, merge = false,
+    current.width, current.height)
+if (edit.rows.isNotEmpty()) save(current.copy(edit = edit))
+```
+
+单页和队列导出共用完整性条件：只在每个保留区域都有成功的、已持久化的导出记录时归档。系统原图操作仍走 MediaStore 授权回调。
+
+## 变更与实测
+
+以 `c7ea7bd` 为基线，按仓库内 Kotlin/Java 行数统计（包含测试）：
+
+| 指标 | 基线 | 当前 | 变化 |
+| --- | ---: | ---: | ---: |
+| 生产代码行 | 5,555 | 5,526 | −29（−0.5%） |
+| JVM 与设备测试行 | 1,852 | 1,884 | +32（+1.7%） |
+| Markdown 文档行 | 605 | 676 | +71（+11.7%） |
+
+这些数字是纯行数统计，不代表复杂度或维护成本；生产代码净减少主要来自移除重复导入路径，测试增加用于保护数据完整性和交互回归。文档新增了本报告和必要的操作说明，没有宣称文档体积下降。
+
+设备性能对比使用同一 API 37 x86_64 模拟器、相同输入 JPEG、每种尺寸各 3 次取中位数，完成条件为 4 张 PNG 成功发布：
+
+| 输入 | `c7ea7bd` 导出耗时 | 当前导出耗时 | 变化 |
+| --- | ---: | ---: | ---: |
+| 2000×3000 | 0.373 s | 0.308 s | −17.4% |
+| 4000×6000 | 0.847 s | 0.808 s | −4.6% |
+
+以上是 native 导出计时。完整 UI 计时还覆盖 Compose 点击和界面完成，2000×3000 为 0.919 s，4000×6000 为 1.424 s（各三次中位数），见 `docs/evidence/native-ui-performance.json`。native 数值见 `docs/evidence/native-performance.json`。导入暂存/预览编码另以相同夹具进行了三次测量，中位数为 2000 宽 1.197 s、4000 宽 1.049 s，见 `docs/evidence/import-performance.json`；由于未取得旧版本同口径导入基线，不据此声称导入提速。
+
+本轮设备完整回归在独立的 `emulator-5584`（API 37 x86_64）上 **42 项通过、0 失败**，含四页标注边界验证。JVM 单测、debug APK / instrumentation APK 构建和 Android lint 均通过；lint 为 0 error、18 warnings。尚未进行实体手机、TalkBack 完整验收；行建议准确率仍只由四张人工标注页面验证。代码及文档提交已在本地 `main`，尚未推送。

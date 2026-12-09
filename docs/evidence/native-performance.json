@@ -10,11 +10,11 @@
       "sourceBytes": 3054134,
       "sourceSha256": "46f8621bba02d8eec86f1b424a86af2931e55736c46bbf2622362ee6433fb75f",
       "runsSeconds": [
-        0.241448063,
-        0.233552224,
-        0.253022023
+        0.240285832,
+        0.309582241,
+        0.307878524
       ],
-      "medianSeconds": 0.241448063,
+      "medianSeconds": 0.307878524,
       "regions": 4
     },
     {
@@ -25,49 +25,42 @@
       "sourceBytes": 11973635,
       "sourceSha256": "7fa034886b24a6ce1934b2855948a109e23a5a04b1806ebfb7c0a5def6c85558",
       "runsSeconds": [
-        0.715261318,
-        0.78397001,
-        0.757126655
+        0.793474447,
+        0.823011611,
+        0.808029852
       ],
-      "medianSeconds": 0.757126655,
+      "medianSeconds": 0.808029852,
       "regions": 4
     }
   ],
   "examples": [
     {
-      "name": "1.webp",
-      "width": 3016,
-      "height": 4701,
+      "name": "a-src.webp",
+      "width": 2604,
+      "height": 3853,
       "grayscale": false,
-      "exportSeconds": 0.218478761
+      "exportSeconds": 0.300293667
     },
     {
-      "name": "2.webp",
-      "width": 2980,
-      "height": 4689,
+      "name": "b-src.webp",
+      "width": 2456,
+      "height": 3740,
       "grayscale": false,
-      "exportSeconds": 0.240772745
+      "exportSeconds": 0.184586869
     },
     {
-      "name": "3.webp",
-      "width": 3032,
-      "height": 4664,
+      "name": "c-src.webp",
+      "width": 2932,
+      "height": 4411,
       "grayscale": false,
-      "exportSeconds": 0.221407497
+      "exportSeconds": 0.35665011
     },
     {
-      "name": "4.webp",
-      "width": 3064,
-      "height": 4566,
+      "name": "d-src.webp",
+      "width": 2424,
+      "height": 3619,
       "grayscale": false,
-      "exportSeconds": 0.239235976
-    },
-    {
-      "name": "5.webp",
-      "width": 3052,
-      "height": 3778,
-      "grayscale": false,
-      "exportSeconds": 0.174970499
+      "exportSeconds": 0.199861404
     }
   ]
 }
