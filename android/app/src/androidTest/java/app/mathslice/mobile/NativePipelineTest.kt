@@ -291,19 +291,21 @@ class NativePipelineTest {
                 .put("runsSeconds", JSONArray(times)).put("medianSeconds", times.sorted()[1]).put("regions", 4))
         }
         val samples = JSONArray()
-        for (i in 1..5) {
-            val page = testContext.assets.open("$i.webp").use { store.importStream(it, "MathSliceTest-example-$i.webp", 3) }
+        for (name in examples()) {
+            val page = testContext.assets.open(name).use { store.importStream(it, name, 3) }
             val start = System.nanoTime()
             val result = exporter.export(page, store.original(page), Geometry.regions(page.edit))
             assertTrue(result.all { it.uri != null && it.error == null })
             exported += result.map { Uri.parse(it.uri) }
-            samples.put(JSONObject().put("name", "$i.webp").put("width", page.width).put("height", page.height)
+            samples.put(JSONObject().put("name", name).put("width", page.width).put("height", page.height)
                 .put("grayscale", page.grayscale).put("exportSeconds", (System.nanoTime() - start) / 1_000_000_000.0))
         }
         File(reports, "performance.json").writeText(JSONObject()
             .put("device", android.os.Build.MODEL).put("api", android.os.Build.VERSION.SDK_INT)
             .put("cases", cases).put("examples", samples).toString(2))
     }
+
+    private fun examples() = testContext.assets.list("").orEmpty().filter { it.endsWith("-src.webp") }.also { assertTrue(it.isNotEmpty()) }
 
     @Test fun pinnedSmallModelsRunOfflineAndProduceAnchors() = runBlocking {
         val models = ModelRepository(context)
@@ -317,13 +319,13 @@ class NativePipelineTest {
         val engine = OcrEngine(context, models)
         val report = JSONArray()
         try {
-            for (i in 1..5) {
-                val page = testContext.assets.open("$i.webp").use { store.importStream(it, "MathSliceTest-ocr-$i.webp", 3) }
+            for (name in examples()) {
+                val page = testContext.assets.open(name).use { store.importStream(it, name, 3) }
                 val bitmap = store.preview(page)
                 val result = try { engine.analyze(bitmap, Bounds()) { } } finally { bitmap.recycle() }
-                assertTrue("no boxes on $i.webp", result.detectedBoxes > 0)
+                assertTrue("no boxes on $name", result.detectedBoxes > 0)
                 assertTrue(result.rows.all { it.isFinite() && it > 0 && it < 1 })
-                report.put(JSONObject().put("name", "$i.webp")
+                report.put(JSONObject().put("name", name)
                     .put("detectedBoxes", result.detectedBoxes)
                     .put("whitespaceRows", JSONArray(result.whitespaceRows))
                     .put("anchors", result.anchorCount)
