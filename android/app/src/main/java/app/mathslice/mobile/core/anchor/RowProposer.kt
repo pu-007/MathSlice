@@ -36,7 +36,7 @@ object RowProposer {
         val score: Float
     )
 
-    fun propose(boxes: List<Bounds>, anchorCuts: List<Float>, crop: Bounds): RowProposal {
+    fun propose(boxes: List<Bounds>, anchorCuts: List<Float>, crop: Bounds, orderedAnchors: Boolean = anchorCuts.size >= 2): RowProposal {
         val inside = boxes.map { it.intersect(crop) }.filter { it.valid() && it.height > .001f }
         val lines = DetectionGeometry.groupLines(inside)
             .map { group -> AnchorBand.union(group) }
@@ -49,7 +49,7 @@ object RowProposer {
                 rows = snapped,
                 questions = snapped.size + 1,
                 blockCuts = emptyList(),
-                anchorCuts = snapped.take(if (anchorCuts.size >= 2) anchorCuts.size else 0),
+                anchorCuts = if (orderedAnchors) snapped else emptyList(),
                 blockCount = lines.size,
                 confidence = if (snapped.isEmpty()) .1f else .3f,
                 note = if (snapped.isEmpty()) "内容太少，未找到切分点，保留当前切线" else null
@@ -66,7 +66,7 @@ object RowProposer {
         }
 
         // Two or more ordered numbers are reliable enough to lead the result.
-        val trustedAnchors = if (anchorCuts.size >= 2) anchorCuts else emptyList()
+        val trustedAnchors = if (orderedAnchors) anchorCuts else emptyList()
         val merged = mutableListOf<ScoredCut>()
         for (cut in trustedAnchors) {
             if (merged.none { abs(it.position - cut) < MIN_GAP }) merged += ScoredCut(cut, 2.5f)

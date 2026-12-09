@@ -66,12 +66,13 @@ object AnchorPlanner {
      * @param crop retained area; cuts outside it are dropped
      */
     fun plan(lines: List<LineCandidate>, whitespaceRows: List<Float>, crop: Bounds = Bounds()): RowPlan {
-        val anchors = classify(lines).sortedBy { it.bounds.top }
+        val anchors = classify(lines.filter { it.bounds.intersect(crop).valid() }).sortedBy { it.bounds.top }
         // Confusion-repaired numbers are structurally verified (digits + brackets), so they may cut
         // even at low model confidence. Plain low-confidence text may not, because it can be noise.
         // Every balanced/recognisable label is a candidate: strict parses are reliable, and
         // repaired ones are structurally verified (digits + brackets) so they still cut.
-        val candidates = anchors
+        val compound = anchors.any { it.child != null }
+        val candidates = anchors.filter { !compound || it.child != null || it.number.kind != QuestionNumber.Kind.CIRCLED }
         val monotonic = isMonotonic(candidates)
         val accepted = if (!monotonic) emptyList() else dedupe(candidates)
         val anchorCuts = accepted.map { anchor -> visibleCut(anchor) }
@@ -79,7 +80,7 @@ object AnchorPlanner {
         val merged = merge(anchorCuts, whitespaceRows.filter { it > crop.top + MIN_ROW_GAP && it < crop.bottom - MIN_ROW_GAP })
         return RowPlan(
             rows = merged.take(MAX_ROWS),
-            anchors = anchors,
+            anchors = accepted,
             whitespaceRows = whitespaceRows,
             usedAnchors = anchorCuts.isNotEmpty(),
             monotonic = monotonic,
