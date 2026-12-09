@@ -11,6 +11,11 @@ import org.junit.Test
  * never run through text.
  */
 class RowProposerTest {
+    @Test fun narrowCropWithoutRoomForACut() {
+        val crop = Bounds(0f, .49f, 1f, .51f)
+        assertTrue(RowProposer.propose(emptyList(), listOf(.50f), crop).rows.isEmpty())
+    }
+
     @Test fun moreThanSevenQuestionsCanBeSeparated() {
         val boxes = page(questions = 9, linesPerQuestion = 2, lineHeight = .012f, gap = .025f)
         val proposal = RowProposer.propose(boxes, emptyList(), Bounds())

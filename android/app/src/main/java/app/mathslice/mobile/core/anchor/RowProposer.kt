@@ -163,6 +163,7 @@ object RowProposer {
      * duplicates. Highest-scoring cuts win when two collapse onto the same place.
      */
     private fun snapAll(cuts: List<ScoredCut>, lines: List<Bounds>, crop: Bounds): List<Float> {
+        if (crop.top + MIN_GAP >= crop.bottom - MIN_GAP) return emptyList()
         val accepted = mutableListOf<Float>()
         for (cut in cuts) {
             var position = cut.position
