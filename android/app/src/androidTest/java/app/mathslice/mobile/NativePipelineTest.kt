@@ -305,6 +305,23 @@ class NativePipelineTest {
             .put("cases", cases).put("examples", samples).toString(2))
     }
 
+    @Test fun sameSourceImportPerformance() = runBlocking {
+        val cases = JSONArray()
+        for (width in listOf(2000, 4000)) {
+            val times = mutableListOf<Double>()
+            var previewBytes = 0L
+            repeat(3) { run ->
+                val imports = ProjectStore(context, File(root, "$width-$run"))
+                val start = System.nanoTime()
+                val page = testContext.assets.open("benchmark-$width.jpg").use { imports.importStream(it, "worksheet.jpg", 3) }
+                times += (System.nanoTime() - start) / 1e9
+                previewBytes = imports.previewFile(page).length()
+            }
+            cases.put(JSONObject().put("width", width).put("runsSeconds", JSONArray(times)).put("medianSeconds", times.sorted()[1]).put("previewBytes", previewBytes))
+        }
+        File(reports, "import-performance.json").writeText(cases.toString(2))
+    }
+
     private fun examples() = testContext.assets.list("").orEmpty().filter { it.endsWith("-src.webp") }.also { assertTrue(it.isNotEmpty()) }
 
     @Test fun pinnedSmallModelsRunOfflineAndProduceAnchors() = runBlocking {

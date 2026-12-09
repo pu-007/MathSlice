@@ -233,14 +233,7 @@ class ProjectStore(
                 )
                 created += previewFile(page)
                 created += thumbnailFile(page)
-                FileOutputStream(previewFile(page)).use { check(preview.compress(Bitmap.CompressFormat.WEBP_LOSSLESS, 100, it)) }
-                val scale = minOf(1f, THUMBNAIL_MAX_SIDE.toFloat() / max(preview.width, preview.height))
-                val thumb = Bitmap.createScaledBitmap(preview, max(1, (preview.width * scale).roundToInt()), max(1, (preview.height * scale).roundToInt()), true)
-                try {
-                    FileOutputStream(thumbnailFile(page)).use { check(thumb.compress(Bitmap.CompressFormat.WEBP_LOSSY, 80, it)) }
-                } finally {
-                    if (thumb !== preview) thumb.recycle()
-                }
+                writePreviewFiles(page, preview)
                 mutex.withLock {
                     val snapshot = loadLocked()
                     require(snapshot.pages.none { it.fingerprint == fingerprint }) { "图片已在队列中" }
@@ -356,20 +349,25 @@ class ProjectStore(
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
         }
         try {
-            previewFile(page).outputStream().use { check(preview.compress(Bitmap.CompressFormat.WEBP_LOSSLESS, 100, it)) }
-            val scale = minOf(1f, THUMBNAIL_MAX_SIDE.toFloat() / max(preview.width, preview.height))
-            val thumb = Bitmap.createScaledBitmap(preview, max(1, (preview.width * scale).roundToInt()), max(1, (preview.height * scale).roundToInt()), true)
-            try {
-                thumbnailFile(page).outputStream().use { check(thumb.compress(Bitmap.CompressFormat.WEBP_LOSSY, 80, it)) }
-            } finally {
-                if (thumb !== preview) thumb.recycle()
-            }
+            writePreviewFiles(page, preview)
         } finally {
             preview.recycle()
         }
     }
 
     private fun filesOf(page: Page) = listOf(original(page), previewFile(page), thumbnailFile(page))
+
+    private fun writePreviewFiles(page: Page, preview: Bitmap) {
+        // For lossless WebP this parameter selects compression effort. All levels preserve pixels.
+        previewFile(page).outputStream().use { check(preview.compress(Bitmap.CompressFormat.WEBP_LOSSLESS, 0, it)) }
+        val scale = minOf(1f, THUMBNAIL_MAX_SIDE.toFloat() / max(preview.width, preview.height))
+        val thumb = Bitmap.createScaledBitmap(preview, max(1, (preview.width * scale).roundToInt()), max(1, (preview.height * scale).roundToInt()), true)
+        try {
+            thumbnailFile(page).outputStream().use { check(thumb.compress(Bitmap.CompressFormat.WEBP_LOSSY, 80, it)) }
+        } finally {
+            if (thumb !== preview) thumb.recycle()
+        }
+    }
 
     private fun detectGrayscale(bitmap: Bitmap): Boolean {
         val row = IntArray(minOf(bitmap.width, 512))
