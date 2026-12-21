@@ -15,7 +15,10 @@
 | `just test` / `just lint` | JVM 单元测试 / Android lint |
 | `just android-test` | 运行已连接设备上的 Android 测试 |
 | `just android-test app.mathslice.mobile.RowProposalQualityTest` | 运行指定设备测试类 |
-| `just logs` | 查看当前应用进程日志 |
+| `just doctor` / `just emulator` | 检查本机工具和 AVD / 启动或复用 MathSlice_API37 |
+| `just emu-build` / `just emu-install` / `just emu-run` | 构建 x86_64 download Debug / 覆盖安装 / 安装后启动 |
+| `just screenshot` / `just logs` / `just emulator-stop` | 按 AVD 名定位模拟器，分别截图、查看进程日志或关机 |
+| `just device-logs` | 查看 ADB 所选设备上的应用进程日志 |
 | `just clean` | 删除 Gradle 构建目录、`android/.gradle`、`android/captures`,并调用 `just prune` |
 | `just prune` | 只删除 `releases/` 中不属于当前版本的 APK |
 
@@ -23,7 +26,7 @@
 
 Release 构建使用本机 `~/.android/debug.keystore` 签名，可以直接侧载并覆盖同签名的 debug 安装；这不是商店发行签名，正式发布前需要替换 `signingConfig` 并保护好密钥。
 
-默认 ABI 为 `arm64-v8a`。构建和安装到 x86_64 模拟器时使用 `MATHSLICE_ABI=x86_64 just dev`。多个 adb 设备连接时可设置 `ANDROID_SERIAL`。需要指定 adb 可设置 `ADB` 环境变量。
+默认 ABI 为 `arm64-v8a`。本机模拟器首选 `just emu-run`，自动选择 x86_64 和 `MathSlice_API37`，忽略 `ANDROID_SERIAL`。需要窗口时先用 `EMU_WINDOW=1 just emulator`。普通设备命令通过 `ANDROID_SERIAL` 选择设备，`ADB` 指定 adb 可执行文件。例如内置模型模拟器验收使用 `ANDROID_SERIAL=<已核对的序列号> MATHSLICE_ABI=x86_64 just install-bundled`。
 
 `just models` 调用 `tests/fetch_models.py` 下载并校验默认模型，再复制到 bundled assets。模型文件不纳入版本控制。真实样例质量测试要求默认模型已存在于应用的模型目录，测试数据包括 `examples/` 和 `tests/fixtures/`。
 

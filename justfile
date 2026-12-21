@@ -1,6 +1,11 @@
 # Android ABI can be overridden with MATHSLICE_ABI=x86_64.
 abi := env_var_or_default('MATHSLICE_ABI', 'arm64-v8a')
 adb := env_var_or_default('ADB', 'adb')
+export PROJECT_AVD := "MathSlice_API37"
+export PROJECT_PACKAGE := "app.mathslice.mobile"
+export PROJECT_APK := "android/app/build/outputs/apk/download/debug/app-download-debug.apk"
+
+import 'scripts/emulator.just'
 # Single source of truth for the app version; also embedded in every published APK name.
 version := shell("grep '^versionName=' android/app/version.properties | cut -d= -f2")
 
@@ -69,8 +74,10 @@ run:
 # Install and launch the download debug APK.
 dev: install run
 
-# Follow application log output.
-logs:
+emu-build:
+    cd android && ./gradlew :app:assembleDownloadDebug -PmathsliceAbi=x86_64 --no-daemon --console=plain
+
+device-logs:
     {{adb}} logcat --pid="$({{adb}} shell pidof app.mathslice.mobile | tr -d '\r')"
 
 # Remove Gradle build products and APKs that are not part of this version.
